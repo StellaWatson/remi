@@ -18,6 +18,10 @@ from app.config import get_settings
 
 logger = logging.getLogger("voicetodo.assistant.provider")
 
+# Thinking-capable Gemini models spend part of the budget on hidden reasoning
+# before emitting JSON, so a tight cap truncates the intent mid-object.
+_MAX_OUTPUT_TOKENS = 2048
+
 
 class LLMError(Exception):
     """Raised when the LLM is unavailable or returns unusable output."""
@@ -102,7 +106,7 @@ class GeminiProvider:
         config = self._types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.0,
-            max_output_tokens=600,
+            max_output_tokens=_MAX_OUTPUT_TOKENS,
             response_mime_type="application/json",
             http_options=self._types.HttpOptions(
                 timeout=int(self._timeout_seconds * 1000)

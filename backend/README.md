@@ -54,6 +54,23 @@ Prompt-injection controls: the utterance is wrapped in `<utterance>` delimiters
 with tag break-out escaping, the system instruction forbids obeying untrusted
 content, output is schema-only, and unknown/extra fields are rejected.
 
+Output budget is `2048` tokens because thinking-capable Gemini models spend part
+of it on hidden reasoning; a tight cap truncates the JSON mid-object.
+
+### Model availability (verified 2026-12-14 with a live key)
+
+| Model | Result |
+| --- | --- |
+| `gemini-flash-lite-latest` | OK, ~1.0 s, schema-valid JSON (used locally) |
+| `gemini-3-flash-preview` | OK, ~6.6 s (reasoning tokens), schema-valid JSON |
+| `gemma-4-31b-it` | 503 UNAVAILABLE (high demand) / truncated output |
+| `gemma-4-26b-a4b-it` | 503 UNAVAILABLE (high demand) |
+| `gemini-2.5-flash` | 404, no longer available to new users |
+
+The committed default remains Gemma per project policy; `backend/.env` (ignored
+by git) overrides it to a model that responds for this account. Any failure still
+falls back to the rules result, so the endpoint never errors because of the LLM.
+
 ## Commands
 
 ```bash
@@ -135,7 +152,8 @@ when a key is configured.
   writes arrive in Phase 6b, so the event payload currently carries only the
   next occurrence.
 - The real Gemini call is covered by stubbed SDK tests; no live model call is
-  part of the automated suite (by design: tests must not hit the network).
+  part of the automated suite (by design: tests must not hit the network). The
+  fallback was verified manually once with a live key (see model table above).
 - No rate limiting, per-user LLM cost cap, or response caching yet (Phase 7).
 - Free Tier Gemini usage is for development/testing only. Use a billing-enabled
   Paid Tier project before sending real user speech or calendar data.
