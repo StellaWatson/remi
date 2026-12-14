@@ -1,0 +1,71 @@
+"""Application configuration validated at startup via pydantic-settings."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_JWT_FALLBACK = "dev-only-insecure-secret-change-in-production-32chars"
+
+
+class Settings(BaseSettings):
+    """Typed runtime settings loaded from environment variables and `.env`."""
+
+    APP_NAME: str = "VoiceTodo API"
+    APP_ENV: Literal["development", "test", "staging", "production"] = "development"
+    LOG_LEVEL: str = "INFO"
+    DATABASE_URL: str = "sqlite:///./voicetodo.db"
+    CORS_ORIGINS: list[str] = ["http://localhost:8081", "http://localhost:3000"]
+
+    JWT_SECRET_KEY: str = _DEV_JWT_FALLBACK
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        """Ensure DATABASE_URL is a non-empty connection string."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("DATABASE_URL must not be empty")
+        return cleaned
+
+    @field_validator("LOG_LEVEL")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        """Normalize and validate logging level."""
+        level = value.strip().upper()
+        allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if level not in allowed:
+            raise ValueError(f"LOG_LEVEL must be one of {sorted(allowed)}")
+        return level
+
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def validate_jwt_secret_length(cls, value: str) -> str:
+        """Enforce minimum key length for HS256 JWT signing."""
+        cleaned = value.strip()
+        if len(cleaned) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters long")
+        return cleaned
+
+    @model_validator(mode="after")
+    def reject_default_secret_in_prod(self) -> "Settings":
+        """Fail fast if staging/production uses the development fallback secret."""
+        if self.APP_ENV in ("staging", "production") and self.JWT_SECRET_KEY == _DEV_JWT_FALLBACK:
+            raise ValueError("JWT_SECRET_KEY must be explicitly set in staging/production")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings instance."""
+    return Settings()
