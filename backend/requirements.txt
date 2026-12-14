@@ -8,6 +8,9 @@ psycopg[binary]>=3.2,<4.0
 pyjwt>=2.9,<3.0
 argon2-cffi>=23.1,<26.0
 email-validator>=2.2,<3.0
+dateparser>=1.2,<2.0
+python-dateutil>=2.9,<5.0
+google-genai>=1.0,<2.0
 
 # Dev / test / lint
 pytest>=8.3,<9.0

@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
+    # LLM (Google Gemini API; Gemma default per project policy). No key means
+    # the assistant runs rules-only, which is the development/test default.
+    GEMINI_API_KEY: str | None = None
+    LLM_MODEL: str = "gemma-4-26b-a4b-it"
+    LLM_TIMEOUT_SECONDS: float = 10.0
+    LLM_MAX_RETRIES: int = 1
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -56,6 +63,28 @@ class Settings(BaseSettings):
         if len(cleaned) < 32:
             raise ValueError("JWT_SECRET_KEY must be at least 32 characters long")
         return cleaned
+
+    @field_validator("LLM_MODEL")
+    @classmethod
+    def validate_llm_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("LLM_MODEL must not be empty")
+        return cleaned
+
+    @field_validator("LLM_TIMEOUT_SECONDS")
+    @classmethod
+    def validate_llm_timeout(cls, value: float) -> float:
+        if not 0.5 <= value <= 60:
+            raise ValueError("LLM_TIMEOUT_SECONDS must be between 0.5 and 60")
+        return value
+
+    @field_validator("LLM_MAX_RETRIES")
+    @classmethod
+    def validate_llm_retries(cls, value: int) -> int:
+        if not 0 <= value <= 3:
+            raise ValueError("LLM_MAX_RETRIES must be between 0 and 3")
+        return value
 
     @model_validator(mode="after")
     def reject_default_secret_in_prod(self) -> "Settings":
