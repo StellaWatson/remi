@@ -175,3 +175,17 @@ def test_production_rejects_default_jwt_secret() -> None:
         JWT_SECRET_KEY="a-real-production-secret-key-at-least-32-chars",
     )
     assert prod_ok.APP_ENV == "production"
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("postgresql://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
+        ("postgres://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
+        ("postgresql+psycopg://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+        ("sqlite:///./voicetodo.db", "sqlite:///./voicetodo.db"),
+    ],
+)
+def test_hosted_postgres_urls_use_psycopg3(given: str, expected: str) -> None:
+    settings = Settings(DATABASE_URL=given)
+    assert expected == settings.DATABASE_URL

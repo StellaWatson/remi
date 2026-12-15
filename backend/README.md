@@ -121,6 +121,34 @@ supports, not an independent benchmark. It was built alongside the parser, so
 phrasings are expected to be low confidence and can be escalated to the LLM
 when a key is configured.
 
+## Deploy to Railway
+
+The repo is a monorepo, so Railway must be pointed at this folder. It then builds
+`backend/Dockerfile`; `start.sh` runs `alembic upgrade head` and starts uvicorn on
+Railway's `PORT`.
+
+1. In the Railway project add a **PostgreSQL** database.
+2. Add a service from the GitHub repo and open **Settings**:
+   - **Root Directory:** `backend` (without this the build fails: Railway finds no app at the repo root).
+   - **Healthcheck Path:** `/ready`.
+   - **Networking:** click **Generate Domain** to get a public URL.
+3. Service **Variables**:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the database; `postgresql://` is converted to psycopg 3 automatically) |
+| `APP_ENV` | `production` |
+| `JWT_SECRET_KEY` | a random 32+ character secret, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `CORS_ORIGINS` | JSON list of allowed web origins, e.g. `["https://your-web-app.example"]` (phones don't need CORS) |
+| `GEMINI_API_KEY` | optional; leave unset for rules-only parsing (Paid Tier required for real users) |
+
+4. Deploy, then check `https://<your-domain>/health` and `/ready`, and open `/docs`.
+5. Point the app at it: set `EXPO_PUBLIC_API_URL=https://<your-domain>` in `mobile/.env.local`
+   (or in the EAS build profile) and restart Expo.
+
+Run the same container start locally without Docker:
+`PORT=8765 APP_ENV=production JWT_SECRET_KEY=<32+ chars> ./start.sh` (with `.venv/bin` on `PATH`).
+
 ## Verification (Manual)
 
 1. Apply migrations (`alembic upgrade head`) on an empty SQLite or PostgreSQL database.
