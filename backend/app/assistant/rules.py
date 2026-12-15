@@ -708,9 +708,27 @@ def _is_event(text: str) -> bool:
     return _EVENT_VERB.search(text) is not None and _EVENT_NOUN.search(text) is not None
 
 
+# Hesitations that speech recognition writes down ("um", "uh") carry no meaning.
+_FILLERS = re.compile(r"(?<![\w'])(?:u+m+|u+h+m*|e+r+m*|h+m+|m{2,}|a+h+)(?![\w'])[,.]?\s*", re.I)
+# Polite openings in front of the actual request.
+_POLITE_PREFIX = re.compile(
+    r"^(?:(?:ok(?:ay)?|so|well|please|hey)[\s,]+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)+",
+    re.I,
+)
+
+
+def strip_speech_fillers(text: str) -> str:
+    """Remove hesitations and polite openings: "um can you remind me" -> "remind me"."""
+    cleaned = _FILLERS.sub("", text)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    stripped = _POLITE_PREFIX.sub("", cleaned).strip()
+    # Never turn an utterance into nothing; let the parser report low confidence.
+    return stripped or cleaned or text.strip()
+
+
 def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
     """Interpret an utterance deterministically, without any network access."""
-    text = request.text
+    text = strip_speech_fillers(request.text)
     compact = re.sub(r"\s{2,}", " ", text.strip())
 
     if _has_agenda_intent(compact):

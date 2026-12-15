@@ -1,0 +1,10 @@
+appId: com.voicetodo.app
+---
+- launchApp:
+    clearState: true
+- assertVisible: "VoiceTodo"
+- tapOn: "Create an account"
+- assertVisible: "Create your account"
+- tapOn: "Sign in"
+- assertVisible: "Email"
+- assertVisible: "Password"

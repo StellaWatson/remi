@@ -158,3 +158,44 @@ def test_interpret_does_not_log_raw_utterance(client: TestClient, caplog) -> Non
 def test_openapi_documents_assistant_endpoint(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
     assert "/api/v1/assistant/interpret" in schema["paths"]
+
+
+def test_llm_event_without_end_or_timezone_gets_safe_defaults(client: TestClient) -> None:
+    """Models often omit end/timezone; that must not turn a clear request into 'unknown'."""
+    headers = _headers(client)
+    fake = FakeLLMProvider(
+        default={
+            "intent": "create_event",
+            "confidence": 0.9,
+            "title": "dentist",
+            "start": "2026-12-18T10:00:00Z",
+        }
+    )
+    _use_provider(fake)
+    try:
+        resp = _interpret(client, headers, "hmm can you put the dentist thing in for friday")
+    finally:
+        app.dependency_overrides.pop(get_llm_provider, None)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "create_event"
+    assert body["parser_source"] == "gemini"
+    assert body["event"]["start"] == "2026-12-18T10:00:00Z"
+    assert body["event"]["end"] == "2026-12-18T11:00:00Z"
+    assert body["event"]["timezone"] == "Asia/Tashkent"
+
+
+def test_llm_event_without_start_is_still_rejected(client: TestClient) -> None:
+    headers = _headers(client)
+    fake = FakeLLMProvider(
+        default={"intent": "create_event", "confidence": 0.9, "title": "dentist"}
+    )
+    _use_provider(fake)
+    try:
+        resp = _interpret(client, headers, "hmm can you put the dentist thing in")
+    finally:
+        app.dependency_overrides.pop(get_llm_provider, None)
+
+    assert resp.status_code == 200
+    assert resp.json()["parser_source"] == "rules"  # fell back; nothing invented

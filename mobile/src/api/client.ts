@@ -1,0 +1,301 @@
+import type {
+  AssistantInterpretation,
+  AuthSession,
+  AuthTokens,
+  AuthUser,
+  LoginInput,
+  PasswordChangeInput,
+  ProfileUpdate,
+  RegisterInput,
+  Task,
+  TaskCreateInput,
+  TaskFilter,
+  TaskUpdateInput,
+} from '@/src/api/types';
+import { isTempId } from '@/src/api/types';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export class NetworkError extends Error {
+  constructor(message = 'Network request failed') {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface TokenStore {
+  getTokens(): AuthTokens | null;
+  setTokens(tokens: AuthTokens): void | Promise<void>;
+  clear(): void | Promise<void>;
+}
+
+export type TokenPairResponse = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+};
+
+export type ApiClientOptions = {
+  baseUrl: string;
+  tokenStore: TokenStore;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+};
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+function extractDetail(payload: unknown): string {
+  if (payload && typeof payload === 'object' && 'detail' in payload) {
+    const detail = (payload as { detail: unknown }).detail;
+    if (typeof detail === 'string') {
+      return detail;
+    }
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) => {
+          if (item && typeof item === 'object' && 'msg' in item) {
+            return String((item as { msg: unknown }).msg);
+          }
+          return String(item);
+        })
+        .join('; ');
+    }
+  }
+  return 'Request failed';
+}
+
+export class ApiClient {
+  private readonly baseUrl: string;
+  private readonly tokenStore: TokenStore;
+  private readonly fetchImpl: FetchLike;
+  private readonly timeoutMs: number;
+  private refreshPromise: Promise<AuthTokens> | null = null;
+  private sessionExpiredHandler: (() => void) | null = null;
+
+  constructor(options: ApiClientOptions) {
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.tokenStore = options.tokenStore;
+    this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  setSessionExpiredHandler(handler: (() => void) | null): void {
+    this.sessionExpiredHandler = handler;
+  }
+
+  private async send<T>(
+    path: string,
+    init: Omit<RequestInit, 'body'> & { body?: unknown },
+    accessToken?: string,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const hasBody = init.body !== undefined;
+
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: init.method ?? 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: hasBody ? JSON.stringify(init.body) : undefined,
+      });
+
+      if (response.status === 204) {
+        return undefined as T;
+      }
+
+      const text = await response.text();
+      let payload: unknown = null;
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          payload = text;
+        }
+      }
+
+      if (!response.ok) {
+        throw new ApiError(response.status, extractDetail(payload));
+      }
+      return payload as T;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new NetworkError('The request timed out.');
+      }
+      throw new NetworkError(error instanceof Error ? error.message : undefined);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private refreshTokens(refreshToken: string): Promise<AuthTokens> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.send<TokenPairResponse>(
+        '/api/v1/auth/refresh',
+        { method: 'POST', body: { refresh_token: refreshToken } },
+        undefined,
+      )
+        .then(async (tokens) => {
+          await this.tokenStore.setTokens(tokens);
+          return tokens;
+        })
+        .catch(async (error: unknown) => {
+          // A network blip must not sign the user out; only a rejected token does.
+          if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+            await this.tokenStore.clear();
+            this.sessionExpiredHandler?.();
+          }
+          throw error;
+        })
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
+  }
+
+  async request<T>(
+    path: string,
+    init: Omit<RequestInit, 'body'> & { body?: unknown; auth?: boolean } = {},
+  ): Promise<T> {
+    const { auth = true, ...requestInit } = init;
+    const tokens = this.tokenStore.getTokens();
+
+    try {
+      return await this.send<T>(path, requestInit, auth ? tokens?.access_token : undefined);
+    } catch (error) {
+      const canRefresh =
+        error instanceof ApiError &&
+        error.status === 401 &&
+        auth &&
+        Boolean(tokens?.refresh_token);
+
+      if (!canRefresh) {
+        throw error;
+      }
+
+      const refreshed = await this.refreshTokens(tokens!.refresh_token);
+      return this.send<T>(path, requestInit, refreshed.access_token);
+    }
+  }
+
+  // --- Auth -----------------------------------------------------------------
+
+  register(input: RegisterInput): Promise<AuthSession> {
+    return this.request<AuthSession>('/api/v1/auth/register', {
+      method: 'POST',
+      body: input,
+      auth: false,
+    });
+  }
+
+  login(input: LoginInput): Promise<AuthSession> {
+    return this.request<AuthSession>('/api/v1/auth/login', {
+      method: 'POST',
+      body: input,
+      auth: false,
+    });
+  }
+
+  logout(refreshToken: string): Promise<void> {
+    return this.request<void>('/api/v1/auth/logout', {
+      method: 'POST',
+      body: { refresh_token: refreshToken },
+    });
+  }
+
+  // --- Profile --------------------------------------------------------------
+
+  getProfile(): Promise<AuthUser> {
+    return this.request<AuthUser>('/api/v1/me');
+  }
+
+  updateProfile(input: ProfileUpdate): Promise<AuthUser> {
+    return this.request<AuthUser>('/api/v1/me', { method: 'PATCH', body: input });
+  }
+
+  /** Signs out every other session; returns fresh tokens for this device. */
+  changePassword(input: PasswordChangeInput): Promise<AuthTokens> {
+    return this.request<AuthTokens>('/api/v1/me/password', { method: 'POST', body: input });
+  }
+
+  // --- Assistant ------------------------------------------------------------
+
+  /** Interprets an utterance into a validated intent. Never saves anything. */
+  interpret(text: string, timezone: string, now: Date = new Date()): Promise<AssistantInterpretation> {
+    return this.request<AssistantInterpretation>('/api/v1/assistant/interpret', {
+      method: 'POST',
+      body: { text, timezone, now: now.toISOString() },
+    });
+  }
+
+  // --- Tasks ----------------------------------------------------------------
+
+  listTasks(filter: TaskFilter = 'all'): Promise<Task[]> {
+    return this.request<Task[]>(`/api/v1/tasks?filter=${encodeURIComponent(filter)}`);
+  }
+
+  getTask(taskId: string): Promise<Task> {
+    this.assertServerId(taskId);
+    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}`);
+  }
+
+  createTask(input: TaskCreateInput): Promise<Task> {
+    return this.request<Task>('/api/v1/tasks', { method: 'POST', body: input });
+  }
+
+  updateTask(taskId: string, input: TaskUpdateInput): Promise<Task> {
+    this.assertServerId(taskId);
+    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  }
+
+  deleteTask(taskId: string): Promise<void> {
+    this.assertServerId(taskId);
+    return this.request<void>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  completeTask(taskId: string): Promise<Task> {
+    this.assertServerId(taskId);
+    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}/complete`, {
+      method: 'POST',
+    });
+  }
+
+  snoozeTask(taskId: string, minutes: number): Promise<Task> {
+    this.assertServerId(taskId);
+    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}/snooze`, {
+      method: 'POST',
+      body: { minutes },
+    });
+  }
+
+  private assertServerId(taskId: string): void {
+    if (isTempId(taskId)) {
+      throw new ApiError(400, 'This task has not synced yet.');
+    }
+  }
+}

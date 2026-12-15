@@ -92,8 +92,36 @@ class UserOut(BaseModel):
 
     id: uuid.UUID
     email: str
+    display_name: str | None = None
     timezone: str
     created_at: datetime
+
+
+class ProfileUpdate(BaseModel):
+    """Partial profile edit. Omitted fields stay as they are; an empty name clears it."""
+
+    display_name: str | None = Field(default=None, max_length=80)
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        return cleaned or None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str | None) -> str | None:
+        return None if value is None else _validate_iana_timezone(value)
+
+
+class PasswordChangeRequest(BaseModel):
+    """Change the password; the current one must be supplied again."""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class AuthResponse(BaseModel):

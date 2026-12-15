@@ -208,6 +208,7 @@ Full machine-readable OpenAPI 3.1 contract: [openapi.yaml](file:///Users/macbook
   - `POST /login` — Authenticate credentials and issue access + refresh tokens.
   - `POST /refresh` — Refresh token rotation with reuse detection.
   - `POST /logout` — Leave account on current device: revoke refresh token (and optionally unregister `device_id` push token). Client stops wake-word listening, clears `expo-secure-store`, and wipes local `expo-sqlite` user cache.
+- **Profile (`/api/v1/me`):** `GET` (own profile), `PATCH` (`display_name`, `timezone`; only fields sent change, empty name clears it), `POST /password` (`current_password`, `new_password`; revokes every refresh token and returns a fresh pair for the calling device). Email change is not offered yet (needs email verification).
 - **Tasks (`/api/v1/tasks`):** `GET` (filter: `today`, `upcoming`, `overdue`, `done`), `POST`, `GET /{id}`, `PATCH /{id}`, `DELETE /{id}`, `POST /{id}/complete`, `POST /{id}/snooze`
 - **Assistant (`/api/v1/assistant/interpret`):** Accepts `{text, timezone, now}` -> returns validated `{intent, confidence, payload, clarifying_question}` **without persisting anything**. Intents: `create_task`, `create_event`, `query_agenda`, `snooze`, `complete`, `unknown`.
 - **Google Integration (`/api/v1/integrations/google`):** `POST /connect` (exchanges mobile server auth code), `GET /status`, `DELETE /` (revokes token with Google + deletes stored credentials & cached events)

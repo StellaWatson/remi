@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.assistant.rules import parse_with_rules
+from app.assistant.rules import parse_with_rules, strip_speech_fillers
 from app.assistant.schemas import InterpretRequest
 
 TZ = "Asia/Tashkent"  # UTC+5 all year (no DST)
@@ -221,3 +221,33 @@ def test_dst_recurrence_keeps_wall_clock_time() -> None:
     )
     assert result.task is not None
     assert result.task.due_at == datetime(2026, 3, 9, 13, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("um can you remind me to call mom", "remind me to call mom"),
+        ("remind me uh to drink water", "remind me to drink water"),
+        ("Could you please remind me to pay rent", "remind me to pay rent"),
+        ("hmm, buy milk tomorrow", "buy milk tomorrow"),
+        ("okay so remind me to stretch", "remind me to stretch"),
+        ("remind me about the umbrella", "remind me about the umbrella"),
+        ("call Uma at 5", "call Uma at 5"),
+        ("um", "um"),
+    ],
+)
+def test_strip_speech_fillers(spoken: str, expected: str) -> None:
+    assert strip_speech_fillers(spoken) == expected
+
+
+def test_fillers_do_not_end_up_in_titles() -> None:
+    result = parse_with_rules(
+        InterpretRequest(
+            text="um can you put my dentist appointment on friday at 3",
+            timezone="Asia/Tashkent",
+            now=datetime(2026, 12, 15, 7, 0, tzinfo=UTC),
+        )
+    )
+    assert result.intent == "create_event"
+    assert result.event is not None
+    assert result.event.title == "dentist appointment"

@@ -1,0 +1,151 @@
+import { Provider as AntProvider } from '@ant-design/react-native';
+import { Nunito_300Light, Nunito_400Regular, Nunito_700Bold } from '@expo-google-fonts/nunito';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { useFonts } from 'expo-font';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import 'react-native-reanimated';
+
+import { apiClient } from '@/src/api';
+import { useAuthStore } from '@/src/auth/authStore';
+import { configureOnlineManager } from '@/src/offline/network';
+import { useSyncEngine } from '@/src/offline/useSyncEngine';
+import {
+  CACHE_MAX_AGE_MS,
+  persister,
+  queryClient,
+} from '@/src/query/client';
+import { antTheme, fonts, useTheme } from '@/src/theme';
+
+void SplashScreen.preventAutoHideAsync();
+configureOnlineManager();
+
+export const unstable_settings = {
+  anchor: '(tabs)',
+};
+
+export default function RootLayout() {
+  const status = useAuthStore((state) => state.status);
+  const hydrate = useAuthStore((state) => state.hydrate);
+  const theme = useTheme();
+  // Nunito for all text (see `fonts` in the theme). Ant Design's built-in icons
+  // (list arrows, checkmarks) render from the antoutline font.
+  const [fontsLoaded, fontError] = useFonts({
+    Nunito_300Light,
+    Nunito_400Regular,
+    Nunito_700Bold,
+    antoutline: require('@ant-design/icons-react-native/fonts/antoutline.ttf'),
+  });
+  const fontsReady = fontsLoaded || fontError !== null;
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  useEffect(() => {
+    apiClient.setSessionExpiredHandler(() => {
+      useAuthStore.getState().sessionExpired();
+    });
+    return () => apiClient.setSessionExpiredHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading' && fontsReady) {
+      void SplashScreen.hideAsync();
+    }
+  }, [status, fontsReady]);
+
+  if (status === 'loading' || !fontsReady) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: theme.background,
+        }}
+      >
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{ persister, maxAge: CACHE_MAX_AGE_MS }}
+    >
+      <GestureHandlerRootView style={styles.root}>
+        <SafeAreaProvider>
+          <AntProvider theme={antTheme}>
+            <StatusBar style="dark" />
+            <RootNavigator />
+          </AntProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </PersistQueryClientProvider>
+  );
+}
+
+function RootNavigator() {
+  const theme = useTheme();
+  const status = useAuthStore((state) => state.status);
+  useSyncEngine();
+
+  const navigationTheme = {
+    ...DefaultTheme,
+    colors: {
+      ...DefaultTheme.colors,
+      primary: theme.primary,
+      background: theme.background,
+      card: theme.surfaceElevated,
+      text: theme.text,
+      border: theme.border,
+      notification: theme.danger,
+    },
+  };
+
+  return (
+    <ThemeProvider value={navigationTheme}>
+      <Stack
+        screenOptions={{
+          contentStyle: { backgroundColor: theme.background },
+          headerStyle: { backgroundColor: theme.surfaceElevated },
+          headerTintColor: theme.text,
+          headerShadowVisible: false,
+          headerTitleAlign: 'center',
+          headerTitleStyle: { fontFamily: fonts.bold, fontSize: 18 },
+        }}
+      >
+        <Stack.Protected guard={status === 'signedIn'}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="task/new"
+            options={{ presentation: 'modal', title: 'New reminder' }}
+          />
+          <Stack.Screen name="task/[id]" options={{ title: 'Edit reminder' }} />
+          <Stack.Screen name="profile" options={{ title: 'Edit profile' }} />
+          <Stack.Screen
+            name="listening"
+            options={{ headerShown: false, animation: 'fade', presentation: 'transparentModal' }}
+          />
+        </Stack.Protected>
+
+        <Stack.Protected guard={status !== 'signedIn'}>
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        </Stack.Protected>
+      </Stack>
+    </ThemeProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});

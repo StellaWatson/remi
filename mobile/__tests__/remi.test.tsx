@@ -1,0 +1,261 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Platform } from 'react-native';
+
+import ListeningScreen, { LISTENING_REPLY } from '@/app/listening';
+import { apiClient } from '@/src/api';
+import { Remi, type RemiPose } from '@/src/components/Remi';
+import { createTask } from '@/src/tasks/actions';
+import { NO_SPEECH_MS, SILENCE_MS } from '@/src/voice/useVoiceAssistant';
+import * as Speech from 'expo-speech';
+import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+
+const mockRouter = { canGoBack: jest.fn(() => true), back: jest.fn(), replace: jest.fn() };
+// Latest handler per speech-recognition event, registered by the hook.
+const mockHandlers: Record<string, (event: unknown) => void> = {};
+
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('@ant-design/react-native', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { Icon: ({ name }: { name: string }) => <Text>{`icon-${name}`}</Text> };
+});
+jest.mock('@/src/components/ui/Button', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    Button: ({ title, onPress }: { title: string; onPress: () => void }) => (
+      <Pressable accessibilityRole="button" onPress={onPress}>
+        <Text>{title}</Text>
+      </Pressable>
+    ),
+  };
+});
+jest.mock('expo-speech', () => ({
+  speak: jest.fn((_text: string, options?: { onDone?: () => void }) => options?.onDone?.()),
+  stop: jest.fn(),
+}));
+jest.mock('expo-speech-recognition', () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: jest.fn(() => true),
+    requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+    start: jest.fn(),
+    stop: jest.fn(),
+    abort: jest.fn(),
+  },
+  useSpeechRecognitionEvent: (name: string, handler: (event: unknown) => void) => {
+    mockHandlers[name] = handler;
+  },
+}));
+jest.mock('@/src/api', () => ({ apiClient: { interpret: jest.fn() } }));
+jest.mock('@/src/tasks/actions', () => ({ createTask: jest.fn(async () => undefined) }));
+jest.mock('@/src/auth/authStore', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { id: 'u1', email: 'a@b.c', timezone: 'UTC', created_at: '' } }),
+}));
+
+const speak = Speech.speak as jest.Mock;
+const recognition = ExpoSpeechRecognitionModule as unknown as Record<string, jest.Mock>;
+const interpret = apiClient.interpret as jest.Mock;
+
+/** The recogniser reports one finished segment (Android/web style). */
+async function hear(transcript: string, isFinal = true) {
+  await act(async () => {
+    mockHandlers.result({ isFinal, results: [{ transcript }] });
+  });
+}
+
+async function wait(ms: number) {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+
+/** Say something, then go quiet long enough for Remi to decide you are done. */
+async function say(transcript: string) {
+  await hear(transcript);
+  await wait(SILENCE_MS);
+}
+
+describe('Remi mascot', () => {
+  const poses: RemiPose[] = ['hello', 'listening', 'speaking', 'empty', 'sleeping'];
+
+  it.each(poses)('renders the %s pose', async (pose) => {
+    await render(<Remi pose={pose} size={120} />);
+    expect(screen.getByTestId(`remi-${pose}`)).toBeTruthy();
+  });
+});
+
+describe('Talking to Remi', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    recognition.isRecognitionAvailable.mockReturnValue(true);
+    recognition.requestPermissionsAsync.mockResolvedValue({ granted: true });
+  });
+
+  it('says "Remi is listening" out loud, then turns on the microphone', async () => {
+    await render(<ListeningScreen />);
+    expect(LISTENING_REPLY).toBe('Remi is listening');
+    await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(1));
+    expect(speak).toHaveBeenCalledWith(LISTENING_REPLY, expect.any(Object));
+    // Remi finished speaking before the microphone started.
+    expect(speak.mock.invocationCallOrder[0]).toBeLessThan(recognition.start.mock.invocationCallOrder[0]);
+    expect(screen.getByText(LISTENING_REPLY)).toBeTruthy();
+  });
+
+  it('answers a bare "Hey Remi" and keeps listening', async () => {
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(1));
+    await say('Hey Remi');
+    await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(2));
+    expect(speak).toHaveBeenLastCalledWith(LISTENING_REPLY, expect.any(Object));
+    expect(interpret).not.toHaveBeenCalled();
+  });
+
+  it('understands a request, replies, and saves only after Confirm', async () => {
+    interpret.mockResolvedValue({
+      intent: 'create_task',
+      confidence: 0.9,
+      parser_source: 'rules',
+      task: { title: 'call mom', due_at: '2030-01-02T17:00:00Z', repeat_rule: null, notes: null },
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: null,
+    });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+
+    await say('Hey Remi, remind me to call mom on January 2nd at 5 pm');
+
+    await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom on January 2nd at 5 pm', 'UTC');
+    expect(screen.getByText('Call mom')).toBeTruthy();
+    expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Should I save it?'), expect.any(Object));
+    expect(createTask).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('Confirm'));
+    await waitFor(() => expect(createTask).toHaveBeenCalledTimes(1));
+    expect(createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Call mom', due_at: '2030-01-02T17:00:00Z', source: 'voice' }),
+    );
+    await waitFor(() => expect(screen.getByText('Saved! I’ll remind you.')).toBeTruthy());
+  });
+
+  it('waits through a short pause instead of cutting you off (Android/web segments)', async () => {
+    const original = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    interpret.mockResolvedValue({
+      intent: 'unknown',
+      confidence: 0.1,
+      parser_source: 'rules',
+      task: null,
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: 'Which day?',
+    });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+    expect(recognition.start).toHaveBeenCalledWith(expect.objectContaining({ continuous: true }));
+
+    await hear('remind me to');
+    await wait(SILENCE_MS - 500); // a thinking pause, shorter than the limit
+    expect(interpret).not.toHaveBeenCalled();
+    expect(screen.getByTestId('transcript')).toHaveTextContent('“remind me to”');
+
+    await hear('call mom', false); // still talking (interim words)
+    await wait(SILENCE_MS - 500);
+    expect(interpret).not.toHaveBeenCalled();
+
+    await hear('call mom at five');
+    await wait(SILENCE_MS);
+    await waitFor(() => expect(interpret).toHaveBeenCalledTimes(1));
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom at five', 'UTC');
+    Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
+  });
+
+  it('keeps the whole sentence on iOS, where each result repeats it', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    interpret.mockResolvedValue({
+      intent: 'unknown',
+      confidence: 0.1,
+      parser_source: 'rules',
+      task: null,
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: 'Which day?',
+    });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+    await hear('remind me to', false);
+    await wait(SILENCE_MS - 500);
+    await hear('remind me to call mom', false);
+    await wait(SILENCE_MS);
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('remind me to call mom', 'UTC'));
+  });
+
+  it('finishes right away when you tap Remi', async () => {
+    interpret.mockResolvedValue({
+      intent: 'unknown',
+      confidence: 0.1,
+      parser_source: 'rules',
+      task: null,
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: 'Which day?',
+    });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+    await hear('buy milk', false);
+    await fireEvent.press(screen.getByTestId('mic-button'));
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('buy milk', 'UTC'));
+  });
+
+  it('gives up politely when nothing is said', async () => {
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+    await wait(NO_SPEECH_MS);
+    await waitFor(() => expect(screen.getByText(/didn’t hear anything/)).toBeTruthy());
+    expect(interpret).not.toHaveBeenCalled();
+  });
+
+  it('explains when microphone access is denied', async () => {
+    recognition.requestPermissionsAsync.mockResolvedValue({ granted: false });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(screen.getByText(/microphone access/)).toBeTruthy());
+    expect(recognition.start).not.toHaveBeenCalled();
+  });
+
+  it('accepts a typed request', async () => {
+    interpret.mockResolvedValue({
+      intent: 'unknown',
+      confidence: 0.1,
+      parser_source: 'rules',
+      task: null,
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: 'What should I remind you about?',
+    });
+    await render(<ListeningScreen />);
+    await fireEvent.press(screen.getByTestId('type-toggle'));
+    await fireEvent.changeText(screen.getByTestId('type-input'), 'hmm');
+    await fireEvent.press(screen.getByTestId('type-send'));
+    await waitFor(() => expect(screen.getByText('What should I remind you about?')).toBeTruthy());
+  });
+
+  it('stops everything and closes', async () => {
+    await render(<ListeningScreen />);
+    await fireEvent.press(screen.getByTestId('close-listening'));
+    expect(recognition.abort).toHaveBeenCalled();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+});

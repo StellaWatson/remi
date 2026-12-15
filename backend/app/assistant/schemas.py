@@ -4,7 +4,7 @@ The LLM never executes anything: its output is validated against these models
 before the backend can act on it.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -152,6 +152,9 @@ class InterpretResponse(BaseModel):
     clarifying_question: str | None = None
 
 
+DEFAULT_LLM_EVENT_DURATION = timedelta(hours=1)
+
+
 class LLMIntent(BaseModel):
     """Strict schema for raw LLM output.
 
@@ -196,10 +199,13 @@ class LLMIntent(BaseModel):
         if self.intent == "create_task" and not self.title:
             raise ValueError("create_task requires title")
         if self.intent == "create_event":
-            if not self.title or self.start is None or self.end is None or not self.timezone:
-                raise ValueError("create_event requires title, start, end, timezone")
-            validate_iana_timezone(self.timezone)
-            if self.end <= self.start:
+            # Models often leave out the end or the timezone; those get safe
+            # defaults in to_response(). Title and start are what we cannot guess.
+            if not self.title or self.start is None:
+                raise ValueError("create_event requires title and start")
+            if self.timezone:
+                validate_iana_timezone(self.timezone)
+            if self.end is not None and self.end <= self.start:
                 raise ValueError("create_event end must be after start")
         if self.intent == "query_agenda":
             if self.from_utc is None or self.to_utc is None:
@@ -210,8 +216,14 @@ class LLMIntent(BaseModel):
             raise ValueError("snooze requires target_query or snooze_minutes")
         return self
 
-    def to_response(self, parser_source: ParserSource) -> InterpretResponse:
-        """Map validated LLM output onto the public response contract."""
+    def to_response(
+        self, parser_source: ParserSource, default_timezone: str = "UTC"
+    ) -> InterpretResponse:
+        """Map validated LLM output onto the public response contract.
+
+        A ``create_event`` without an end lasts one hour; without a timezone it
+        uses the user's (``default_timezone``).
+        """
         task = None
         event = None
         agenda = None
@@ -225,11 +237,12 @@ class LLMIntent(BaseModel):
                 notes=self.notes,
             )
         elif self.intent == "create_event":
+            assert self.start is not None  # validated as required above
             event = EventPayload(
                 title=self.title or "",
-                start=self.start,  # validated as required above
-                end=self.end,  # validated as required above
-                timezone=self.timezone or "UTC",
+                start=self.start,
+                end=self.end or self.start + DEFAULT_LLM_EVENT_DURATION,
+                timezone=self.timezone or default_timezone,
                 location=self.location,
             )
         elif self.intent == "query_agenda":

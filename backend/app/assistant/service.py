@@ -28,7 +28,7 @@ def interpret_text(
 
     try:
         llm_intent = provider.interpret(request)
-        result = llm_intent.to_response(provider.source)
+        result = llm_intent.to_response(provider.source, default_timezone=request.timezone)
     except Exception as exc:
         # Any provider failure is non-fatal: keep the deterministic result.
         logger.warning(
