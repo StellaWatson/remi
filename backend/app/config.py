@@ -43,6 +43,11 @@ class Settings(BaseSettings):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("DATABASE_URL must not be empty")
+        # Hosts such as Railway and Heroku hand out "postgres://" or "postgresql://" URLs.
+        # SQLAlchemy maps those to psycopg2, but this project ships psycopg 3.
+        for prefix in ("postgres://", "postgresql://"):
+            if cleaned.startswith(prefix):
+                return "postgresql+psycopg://" + cleaned[len(prefix) :]
         return cleaned
 
     @field_validator("LOG_LEVEL")
