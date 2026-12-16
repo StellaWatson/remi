@@ -16,7 +16,7 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Today' }} />
       <Tabs.Screen name="upcoming" options={{ title: 'Upcoming' }} />
-      <Tabs.Screen name="done" options={{ title: 'Done' }} />
+      <Tabs.Screen name="progress" options={{ title: 'Progress' }} />
       <Tabs.Screen name="settings" options={{ title: 'Profile and settings' }} />
     </Tabs>
   );

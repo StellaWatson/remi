@@ -23,15 +23,25 @@ function taskFromCreate(
     source: input.source ?? 'text',
     original_utterance: input.original_utterance ?? null,
     parse_confidence: input.parse_confidence ?? null,
+    category: input.category ?? null,
+    completed_at_utc: null,
     created_at: mutation.createdAt,
     updated_at: mutation.createdAt,
     pendingSync: true,
   };
 }
 
-function applyUpdate(task: Task, patch: TaskUpdateInput): Task {
+function completionFor(task: Task, status: Task['status'], at: string): string | null {
+  if (status !== 'done') return null;
+  return task.status === 'done' && task.completed_at_utc ? task.completed_at_utc : at;
+}
+
+function applyUpdate(task: Task, patch: TaskUpdateInput, at: string): Task {
   return {
     ...task,
+    ...(patch.status !== undefined
+      ? { completed_at_utc: completionFor(task, patch.status, at) }
+      : {}),
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
     ...(patch.due_at !== undefined ? { due_at_utc: patch.due_at } : {}),
@@ -68,14 +78,19 @@ export function mergeTasks(
       case 'update': {
         const task = tasks.get(mutation.taskId);
         if (task) {
-          tasks.set(mutation.taskId, applyUpdate(task, (mutation.payload ?? {}) as TaskUpdateInput));
+          const patch = (mutation.payload ?? {}) as TaskUpdateInput;
+          tasks.set(mutation.taskId, applyUpdate(task, patch, mutation.createdAt));
         }
         break;
       }
       case 'complete': {
         const task = tasks.get(mutation.taskId);
         if (task) {
-          tasks.set(mutation.taskId, { ...task, status: 'done' });
+          tasks.set(mutation.taskId, {
+            ...task,
+            status: 'done',
+            completed_at_utc: completionFor(task, 'done', mutation.createdAt),
+          });
         }
         break;
       }

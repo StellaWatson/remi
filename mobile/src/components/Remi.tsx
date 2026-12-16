@@ -21,6 +21,11 @@ type Props = {
   size?: number;
   /** Screen-reader label. Pass null when Remi is purely decorative. */
   accessibilityLabel?: string | null;
+  /**
+   * Growth level from the Progress tab (1-5) adds Remi's outfit: 1 sprout,
+   * 3 scarf, 4 scholar cap, 5 golden crown. 0 or unset: plain Remi.
+   */
+  level?: number;
 };
 
 export const REMI_ASPECT = 570 / 400;
@@ -55,6 +60,7 @@ export function Remi({
   pose = "hello",
   size = 200,
   accessibilityLabel,
+  level = 0,
 }: Props) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const fur = `fur${uid}`;
@@ -350,6 +356,18 @@ export function Remi({
             />
           )}
 
+          {/* Level outfit: scarf sits under the arms */}
+          {level >= 3 ? (
+            <G>
+              <Path
+                d="M112 290 C160 318 240 318 288 290 L292 312 C240 342 160 342 108 312 Z"
+                fill="#5E7620"
+                strokeWidth={3.5}
+              />
+              <Path d="M246 318 L262 372 L286 362 L268 312 Z" fill="#4A5E17" strokeWidth={3.5} />
+            </G>
+          ) : null}
+
           {/* Props and arms */}
           {pose === "empty" ? (
             <G>
@@ -430,6 +448,37 @@ export function Remi({
                 stroke={ACCENT}
                 strokeWidth={4}
               />
+            </G>
+          ) : null}
+
+          {/* Level outfit: head wear */}
+          {level === 1 ? (
+            <G>
+              <Path d="M200 96 L200 62" fill="none" stroke="#4F7F35" strokeWidth={5} />
+              <Path d="M200 70 C184 50 160 52 156 60 C170 74 188 76 200 70 Z" fill="#6CC56B" strokeWidth={3} />
+              <Path d="M200 62 C214 40 240 40 246 48 C232 64 212 68 200 62 Z" fill="#6CC56B" strokeWidth={3} />
+            </G>
+          ) : null}
+          {level === 4 ? (
+            <G>
+              <Path d="M120 112 L200 82 L280 112 L200 140 Z" fill="#2F3A1C" strokeWidth={3.5} />
+              <Path
+                d="M156 126 L156 150 C180 164 220 164 244 150 L244 126"
+                fill="#2F3A1C"
+                strokeWidth={3.5}
+              />
+              <Path d="M280 112 L284 160" fill="none" stroke="#E0B23A" strokeWidth={4} />
+              <Circle cx={284} cy={166} r={7} fill="#E0B23A" strokeWidth={3} />
+            </G>
+          ) : null}
+          {level >= 5 ? (
+            <G>
+              <Path
+                d="M140 118 L146 64 L174 94 L200 52 L226 94 L254 64 L260 118 Z"
+                fill="#E0B23A"
+                strokeWidth={3.5}
+              />
+              <Circle cx={200} cy={96} r={8} fill="#B4532F" strokeWidth={3} />
             </G>
           ) : null}
 

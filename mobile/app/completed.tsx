@@ -1,24 +1,23 @@
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { EmptyState } from '@/src/components/EmptyState';
-import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { Remi } from '@/src/components/Remi';
 import { TaskRow } from '@/src/components/TaskRow';
-import { Group, ListHeader, NavBar } from '@/src/components/ui/Ant';
+import { Group, ListHeader } from '@/src/components/ui/Ant';
 import { Screen } from '@/src/components/ui/Screen';
 import { fonts, radius, spacing, useTheme } from '@/src/theme';
 import { useTaskListActions } from '@/src/tasks/useTaskListActions';
 import { useTasks } from '@/src/tasks/useTasks';
 
-export default function DoneScreen() {
+/** All completed tasks (opened from the Progress tab). Tap a circle to reopen one. */
+export default function CompletedScreen() {
   const theme = useTheme();
   const { tasks, buckets, isLoading, isRefreshing, refetch, now, timezone } = useTasks();
   const { toggle, open } = useTaskListActions();
   const count = buckets.done.length;
 
   return (
-    <Screen>
-      <NavBar title="Done" />
+    <Screen edges={['left', 'right', 'bottom']}>
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -75,7 +74,7 @@ export default function DoneScreen() {
 const styles = StyleSheet.create({
   content: {
     paddingTop: spacing.md,
-    paddingBottom: TAB_BAR_HEIGHT + 24,
+    paddingBottom: spacing.xxl,
   },
   loader: {
     marginTop: spacing.xxl,

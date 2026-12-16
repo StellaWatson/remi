@@ -130,6 +130,8 @@ function RootNavigator() {
           />
           <Stack.Screen name="task/[id]" options={{ title: 'Edit reminder' }} />
           <Stack.Screen name="profile" options={{ title: 'Edit profile' }} />
+          <Stack.Screen name="completed" options={{ title: 'Completed' }} />
+          <Stack.Screen name="growth" options={{ title: 'How Remi grows' }} />
           <Stack.Screen
             name="listening"
             options={{ headerShown: false, animation: 'fade', presentation: 'transparentModal' }}

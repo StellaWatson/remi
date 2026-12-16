@@ -14,6 +14,10 @@ export interface Task {
   source: TaskSource;
   original_utterance: string | null;
   parse_confidence: number | null;
+  /** Subject group ("Math", "Languages", ...); the server fills it from the title. */
+  category?: string | null;
+  /** UTC ISO time the task was marked done; null while it is not done. */
+  completed_at_utc?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -26,6 +30,7 @@ export interface TaskCreateInput {
   source?: TaskSource;
   original_utterance?: string | null;
   parse_confidence?: number | null;
+  category?: string | null;
 }
 
 export interface TaskUpdateInput {
@@ -77,22 +82,33 @@ export function isTempId(id: string): boolean {
 
 export type AssistantIntentName =
   | 'create_task'
+  | 'create_tasks'
   | 'create_event'
   | 'query_agenda'
   | 'snooze'
   | 'complete'
   | 'unknown';
 
+export interface AssistantTaskPayload {
+  title: string;
+  due_at: string | null;
+  repeat_rule: string | null;
+  notes: string | null;
+  /** How long the task takes ("for 1 hour" -> 60), when the user said it. */
+  duration_minutes?: number | null;
+  /** Subject group such as "Math", "Languages", "Projects". */
+  category?: string | null;
+}
+
 export interface AssistantInterpretation {
   intent: AssistantIntentName;
   confidence: number;
   parser_source: 'rules' | 'gemini' | string;
-  task: {
-    title: string;
-    due_at: string | null;
-    repeat_rule: string | null;
-    notes: string | null;
-  } | null;
+  task: AssistantTaskPayload | null;
+  /** Several tasks from one utterance (intent `create_tasks`). */
+  tasks?: AssistantTaskPayload[] | null;
+  /** True when Remi ordered and timed `tasks` by energy level on request. */
+  organized?: boolean;
   event: {
     title: string;
     start: string;

@@ -36,10 +36,12 @@ function poseFor(phase: VoicePhase, speaking: boolean): RemiPose {
   }
 }
 
-function statusFor(phase: VoicePhase): string {
+function statusFor(phase: VoicePhase, answering: boolean): string {
   switch (phase) {
     case 'listening':
-      return 'Take your time. Tap Remi when you’re done';
+      return answering
+        ? 'Answer Remi. Tap Remi when you’re done'
+        : 'Take your time. Tap Remi when you’re done';
     case 'greeting':
       return 'Starting…';
     case 'thinking':
@@ -91,7 +93,8 @@ export default function ListeningScreen() {
   };
 
   const edit = () => {
-    const proposal = voice.proposal;
+    // Edit opens the full form, so it is offered for a single task only.
+    const proposal = voice.proposals.length === 1 ? voice.proposals[0] : null;
     if (!proposal) return;
     voice.cancel();
     router.replace({
@@ -102,7 +105,9 @@ export default function ListeningScreen() {
 
   const listening = voice.phase === 'listening';
   const busy = voice.phase === 'thinking' || voice.phase === 'saving';
-  const showCard = Boolean(voice.proposal) && (voice.phase === 'confirm' || voice.phase === 'saving');
+  const proposals = voice.proposals;
+  const many = proposals.length > 1;
+  const showCard = proposals.length > 0 && (voice.phase === 'confirm' || voice.phase === 'saving');
   // Smaller Remi when the card or keyboard needs the room.
   const k = showCard || typing ? 0.6 : 1;
 
@@ -169,25 +174,67 @@ export default function ListeningScreen() {
           </Text>
         ) : null}
 
-        {showCard && voice.proposal ? (
+        {showCard ? (
           <View
             style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
             testID="confirm-card"
           >
-            <Text style={[styles.cardLabel, { color: theme.textSubtle }]}>New reminder</Text>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>{voice.proposal.title}</Text>
-            <View style={styles.cardWhen}>
-              <Icon name="clock-circle" size={14} color={theme.textMuted} />
-              <Text style={[styles.cardWhenText, { color: theme.textMuted }]}>
-                {voice.proposal.when ?? 'No time set'}
-              </Text>
-            </View>
+            <Text style={[styles.cardLabel, { color: theme.textSubtle }]}>
+              {many ? `${proposals.length} new reminders` : 'New reminder'}
+            </Text>
+            {proposals.map((proposal, index) => (
+              <View
+                key={`${index}-${proposal.title}`}
+                style={[
+                  styles.cardRow,
+                  index > 0 && styles.cardRowDivider,
+                  index > 0 && { borderTopColor: theme.border },
+                ]}
+                testID="confirm-row"
+              >
+                <View style={styles.flex}>
+                  {proposal.category ? (
+                    <Text
+                      style={[styles.category, { color: theme.primaryText, borderColor: theme.border }]}
+                      testID="proposal-category"
+                    >
+                      {proposal.category}
+                    </Text>
+                  ) : null}
+                  <Text style={[styles.cardTitle, { color: theme.text }]}>{proposal.title}</Text>
+                  <View style={styles.cardWhen}>
+                    <Icon name="clock-circle" size={14} color={theme.textMuted} />
+                    <Text style={[styles.cardWhenText, { color: theme.textMuted }]}>
+                      {proposal.when ?? 'No time set'}
+                      {proposal.duration ? ` · ${proposal.duration}` : ''}
+                    </Text>
+                  </View>
+                </View>
+                {many ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${proposal.title}`}
+                    onPress={() => voice.removeProposal(index)}
+                    disabled={busy}
+                    hitSlop={8}
+                    style={styles.removeRow}
+                    testID="remove-proposal"
+                  >
+                    <Icon name="close" size={18} color={theme.textMuted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
             <View style={styles.cardActions}>
               <View style={styles.cardButton}>
-                <Button title="Edit" variant="secondary" onPress={edit} disabled={busy} />
+                {many ? (
+                  <Button title="Cancel" variant="secondary" onPress={voice.cancel} disabled={busy} />
+                ) : (
+                  <Button title="Edit" variant="secondary" onPress={edit} disabled={busy} />
+                )}
               </View>
               <View style={styles.cardButton}>
-                <Button title="Confirm" onPress={() => void voice.confirm()} loading={voice.phase === 'saving'} />
+                <Button title={many ? 'Save all' : 'Confirm'} onPress={() => void voice.confirm()} loading={voice.phase === 'saving'} />
               </View>
             </View>
           </View>
@@ -238,7 +285,7 @@ export default function ListeningScreen() {
             <Remi pose="listening" size={46} accessibilityLabel={null} />
           </View>
         </Pressable>
-        <Text style={[styles.status, { color: theme.textMuted }]}>{statusFor(voice.phase)}</Text>
+        <Text style={[styles.status, { color: theme.textMuted }]}>{statusFor(voice.phase, voice.answering)}</Text>
 
         <Pressable
           accessibilityRole="button"
@@ -353,6 +400,32 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: 6,
+  },
+  cardRowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  removeRow: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  category: {
+    alignSelf: 'flex-start',
+    fontSize: 12,
+    fontFamily: fonts.bold,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   cardTitle: {
     fontSize: 18,

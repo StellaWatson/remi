@@ -1,5 +1,5 @@
 import type { AssistantInterpretation, Task } from '@/src/api/types';
-import { buildReply, isWakeOnly, spokenWhen, stripWakePhrase } from '@/src/voice/replies';
+import { buildReply, formatDuration, isWakeOnly, spokenWhen, stripWakePhrase } from '@/src/voice/replies';
 
 const NOW = new Date('2026-12-15T10:00:00Z');
 const TZ = 'UTC';
@@ -78,7 +78,7 @@ describe('buildReply', () => {
       { tasks: [], timeZone: TZ, now: NOW },
     );
     expect(reply.say).toBe('Got it. Call mom, tomorrow at 5:00 PM. Should I save it?');
-    expect(reply.proposal?.input).toMatchObject({
+    expect(reply.proposals[0]?.input).toMatchObject({
       title: 'Call mom',
       due_at: '2026-12-16T17:00:00Z',
       source: 'voice',
@@ -103,7 +103,7 @@ describe('buildReply', () => {
       { tasks: [], timeZone: TZ, now: NOW },
     );
     expect(reply.say).toContain('Google Calendar isn’t connected yet');
-    expect(reply.proposal?.input.due_at).toBe('2026-12-18T15:00:00Z');
+    expect(reply.proposals[0]?.input.due_at).toBe('2026-12-18T15:00:00Z');
   });
 
   it('reads the agenda from pending tasks in range', () => {
@@ -122,7 +122,7 @@ describe('buildReply', () => {
       { tasks, timeZone: TZ, now: NOW },
     );
     expect(reply.say).toBe('You have 2 things: Call mom at 5:00 PM and Buy carrots at 6:30 PM.');
-    expect(reply.proposal).toBeNull();
+    expect(reply.proposals).toEqual([]);
   });
 
   it('says when the agenda is empty', () => {
@@ -143,7 +143,7 @@ describe('buildReply', () => {
       'hmm',
       { tasks: [], timeZone: TZ, now: NOW },
     );
-    expect(reply).toEqual({ say: 'What should I remind you about?', proposal: null });
+    expect(reply).toEqual({ say: 'What should I remind you about?', proposals: [], expectsAnswer: true });
   });
 
   it('never proposes anything for complete or snooze', () => {
@@ -152,6 +152,69 @@ describe('buildReply', () => {
       timeZone: TZ,
       now: NOW,
     });
-    expect(reply.proposal).toBeNull();
+    expect(reply.proposals).toEqual([]);
+  });
+
+  it('does not expect an answer after a proposal or the agenda', () => {
+    const proposal = buildReply(
+      interpretation({
+        intent: 'create_task',
+        task: { title: 'call mom', due_at: null, repeat_rule: null, notes: null },
+      }),
+      'remind me to call mom',
+      { tasks: [], timeZone: TZ, now: NOW },
+    );
+    expect(proposal.expectsAnswer).toBe(false);
+    const done = buildReply(interpretation({ intent: 'complete' }), 'mark it done', {
+      tasks: [],
+      timeZone: TZ,
+      now: NOW,
+    });
+    expect(done.expectsAnswer).toBe(false);
+  });
+
+  it('proposes several tasks from one sentence, in the planned order', () => {
+    const reply = buildReply(
+      interpretation({
+        intent: 'create_tasks',
+        organized: true,
+        tasks: [
+          {
+            title: 'math task',
+            due_at: '2026-12-16T09:00:00Z',
+            repeat_rule: null,
+            notes: 'Needs focus.',
+            duration_minutes: 60,
+            category: 'Math',
+          },
+          { title: 'checking my email', due_at: '2026-12-16T13:00:00Z', repeat_rule: null, notes: null, duration_minutes: 30 },
+          { title: 'go shopping', due_at: null, repeat_rule: null, notes: null },
+        ],
+      }),
+      'i have a math task, i have to check my email and go shopping, organize it',
+      { tasks: [], timeZone: TZ, now: NOW },
+    );
+    expect(reply.expectsAnswer).toBe(false);
+    expect(reply.proposals.map((p) => p.title)).toEqual(['Math task', 'Checking my email', 'Go shopping']);
+    expect(reply.proposals[0]).toMatchObject({ when: 'tomorrow at 9:00 AM', duration: '1 hour' });
+    expect(reply.proposals[0].category).toBe('Math');
+    expect(reply.proposals[0].input.notes).toBe('Needs focus. Takes about 1 hour.');
+    expect(reply.proposals[0].input.category).toBe('Math');
+    expect(reply.proposals[1].category).toBeNull();
+    expect(reply.proposals[2].when).toBeNull();
+    expect(reply.say).toBe(
+      'I planned 3 tasks, hardest first while your energy is highest: Math task at 9:00 AM, ' +
+        'Checking my email at 1:00 PM and Go shopping. Should I save them?',
+    );
+  });
+});
+
+describe('formatDuration', () => {
+  it('formats minutes', () => {
+    expect(formatDuration(30)).toBe('30 min');
+    expect(formatDuration(60)).toBe('1 hour');
+    expect(formatDuration(90)).toBe('1 hour 30 min');
+    expect(formatDuration(120)).toBe('2 hours');
+    expect(formatDuration(null)).toBeNull();
   });
 });

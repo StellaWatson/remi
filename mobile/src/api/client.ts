@@ -241,10 +241,24 @@ export class ApiClient {
   // --- Assistant ------------------------------------------------------------
 
   /** Interprets an utterance into a validated intent. Never saves anything. */
-  interpret(text: string, timezone: string, now: Date = new Date()): Promise<AssistantInterpretation> {
+  /**
+   * `previousText` is set when `text` answers Remi's clarifying question, so the
+   * server can combine "remind me tomorrow at 5" with the answer "call mom".
+   */
+  interpret(
+    text: string,
+    timezone: string,
+    now: Date = new Date(),
+    previousText?: string | null,
+  ): Promise<AssistantInterpretation> {
     return this.request<AssistantInterpretation>('/api/v1/assistant/interpret', {
       method: 'POST',
-      body: { text, timezone, now: now.toISOString() },
+      body: {
+        text,
+        timezone,
+        now: now.toISOString(),
+        ...(previousText ? { previous_text: previousText } : {}),
+      },
     });
   }
 

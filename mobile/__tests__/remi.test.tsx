@@ -134,7 +134,7 @@ describe('Talking to Remi', () => {
     await say('Hey Remi, remind me to call mom on January 2nd at 5 pm');
 
     await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
-    expect(interpret).toHaveBeenCalledWith('remind me to call mom on January 2nd at 5 pm', 'UTC');
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom on January 2nd at 5 pm', 'UTC', expect.any(Date), null);
     expect(screen.getByText('Call mom')).toBeTruthy();
     expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Should I save it?'), expect.any(Object));
     expect(createTask).not.toHaveBeenCalled();
@@ -145,6 +145,104 @@ describe('Talking to Remi', () => {
       expect.objectContaining({ title: 'Call mom', due_at: '2030-01-02T17:00:00Z', source: 'voice' }),
     );
     await waitFor(() => expect(screen.getByText('Saved! I’ll remind you.')).toBeTruthy());
+  });
+
+  it('listens for the answer to its question and sends it with the first sentence', async () => {
+    interpret
+      .mockResolvedValueOnce({
+        intent: 'unknown',
+        confidence: 0.55,
+        parser_source: 'rules',
+        task: null,
+        event: null,
+        agenda_query: null,
+        task_action: null,
+        clarifying_question: 'What should I remind you about?',
+      })
+      .mockResolvedValueOnce({
+        intent: 'create_task',
+        confidence: 0.9,
+        parser_source: 'rules',
+        task: { title: 'call mom', due_at: '2030-01-02T17:00:00Z', repeat_rule: null, notes: null },
+        event: null,
+        agenda_query: null,
+        task_action: null,
+        clarifying_question: null,
+      });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(1));
+
+    await say('remind me tomorrow at 5 pm');
+    // Remi asks, then opens the mic again by itself (no tap, no "Remi is listening").
+    await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(2));
+    expect(speak).toHaveBeenLastCalledWith('What should I remind you about?', expect.any(Object));
+    expect(screen.getByText('What should I remind you about?')).toBeTruthy();
+    expect(screen.getByText('Answer Remi. Tap Remi when you’re done')).toBeTruthy();
+
+    await say('call mom');
+    await waitFor(() => expect(interpret).toHaveBeenCalledTimes(2));
+    expect(interpret).toHaveBeenLastCalledWith(
+      'call mom',
+      'UTC',
+      expect.any(Date),
+      'remind me tomorrow at 5 pm',
+    );
+    await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Confirm'));
+    await waitFor(() =>
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Call mom',
+          original_utterance: 'remind me tomorrow at 5 pm call mom',
+        }),
+      ),
+    );
+  });
+
+  it('shows several tasks from one sentence and saves them all', async () => {
+    interpret.mockResolvedValue({
+      intent: 'create_tasks',
+      confidence: 0.85,
+      parser_source: 'rules',
+      organized: true,
+      task: null,
+      tasks: [
+        {
+          title: 'math task',
+          due_at: '2030-01-02T09:00:00Z',
+          repeat_rule: null,
+          notes: null,
+          duration_minutes: 60,
+          category: 'Math',
+        },
+        { title: 'checking my email', due_at: '2030-01-02T13:00:00Z', repeat_rule: null, notes: null },
+        { title: 'go shopping', due_at: '2030-01-02T15:00:00Z', repeat_rule: null, notes: null },
+      ],
+      event: null,
+      agenda_query: null,
+      task_action: null,
+      clarifying_question: null,
+    });
+    await render(<ListeningScreen />);
+    await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+    await say('i have a math task, i have to check email and go shopping, organize it');
+
+    await waitFor(() => expect(screen.getAllByTestId('confirm-row')).toHaveLength(3));
+    expect(screen.getByText('3 new reminders')).toBeTruthy();
+    expect(screen.getAllByTestId('proposal-category').map((node) => node.props.children)).toEqual(['Math']);
+    // Nothing is said again after the plan: the mic stays off until Save all / Cancel.
+    expect(recognition.start).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getAllByTestId('remove-proposal')[1]); // drop the email
+    expect(screen.getAllByTestId('confirm-row')).toHaveLength(2);
+
+    await fireEvent.press(screen.getByText('Save all'));
+    await waitFor(() => expect(createTask).toHaveBeenCalledTimes(2));
+    expect((createTask as jest.Mock).mock.calls.map(([input]) => input.title)).toEqual([
+      'Math task',
+      'Go shopping',
+    ]);
+    await waitFor(() => expect(screen.getByText('Saved all 2! I’ll remind you.')).toBeTruthy());
   });
 
   it('waits through a short pause instead of cutting you off (Android/web segments)', async () => {
@@ -176,7 +274,7 @@ describe('Talking to Remi', () => {
     await hear('call mom at five');
     await wait(SILENCE_MS);
     await waitFor(() => expect(interpret).toHaveBeenCalledTimes(1));
-    expect(interpret).toHaveBeenCalledWith('remind me to call mom at five', 'UTC');
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom at five', 'UTC', expect.any(Date), null);
     Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
   });
 
@@ -198,7 +296,7 @@ describe('Talking to Remi', () => {
     await wait(SILENCE_MS - 500);
     await hear('remind me to call mom', false);
     await wait(SILENCE_MS);
-    await waitFor(() => expect(interpret).toHaveBeenCalledWith('remind me to call mom', 'UTC'));
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('remind me to call mom', 'UTC', expect.any(Date), null));
   });
 
   it('finishes right away when you tap Remi', async () => {
@@ -216,7 +314,7 @@ describe('Talking to Remi', () => {
     await waitFor(() => expect(recognition.start).toHaveBeenCalled());
     await hear('buy milk', false);
     await fireEvent.press(screen.getByTestId('mic-button'));
-    await waitFor(() => expect(interpret).toHaveBeenCalledWith('buy milk', 'UTC'));
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('buy milk', 'UTC', expect.any(Date), null));
   });
 
   it('gives up politely when nothing is said', async () => {

@@ -12,16 +12,27 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import { Remi } from '@/src/components/Remi';
+import { SproutIcon } from '@/src/components/SproutIcon';
 import { fonts, sage } from '@/src/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
+/** An Ionicons name, or 'sprout' for the Progress tab's own glyph. */
+type TabIcon = IoniconName | 'sprout';
 
-const TABS: Record<string, { label: string; icon: IoniconName }> = {
+const TABS: Record<string, { label: string; icon: TabIcon }> = {
   index: { label: 'Today', icon: 'home-outline' },
   upcoming: { label: 'Upcoming', icon: 'calendar-outline' },
-  done: { label: 'Done', icon: 'checkmark-circle-outline' },
+  progress: { label: 'Progress', icon: 'sprout' },
   settings: { label: 'Profile', icon: 'person-outline' },
 };
+
+function TabGlyph({ icon, color }: { icon: TabIcon; color: string }) {
+  return icon === 'sprout' ? (
+    <SproutIcon size={24} color={color} />
+  ) : (
+    <Ionicons name={icon} size={24} color={color} />
+  );
+}
 
 /** Height reserved above the safe-area inset; screens pad their content by this much. */
 export const TAB_BAR_HEIGHT = 112;
@@ -29,7 +40,7 @@ export const TAB_BAR_HEIGHT = 112;
 const BAR_HEIGHT = 64;
 const BAR_RADIUS = 18;
 const SIDE_PADDING = 30; // keeps the notch clear of the rounded corners
-const SLOTS = 5; // Today, Upcoming, Remi, Done, Profile
+const SLOTS = 5; // Today, Upcoming, Remi, Progress, Profile
 const REMI_SLOT = 2;
 
 const NOTCH_SPREAD = 52; // half-width of the whole curved dip
@@ -157,7 +168,7 @@ export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, inset
             {meta.label}
           </Text>
         ) : (
-          <Ionicons name={meta.icon} size={24} color={ICON} />
+          <TabGlyph icon={meta.icon} color={ICON} />
         )}
       </Pressable>
     );
@@ -193,7 +204,7 @@ export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, inset
 
         {width ? (
           <Animated.View pointerEvents="none" style={[styles.bubble, bubbleStyle]}>
-            <Ionicons name={activeMeta.icon} size={24} color={BUBBLE_ICON} />
+            <TabGlyph icon={activeMeta.icon} color={BUBBLE_ICON} />
           </Animated.View>
         ) : null}
       </View>

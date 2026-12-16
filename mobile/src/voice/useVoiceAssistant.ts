@@ -54,9 +54,15 @@ export type VoiceState = {
   /** What Remi says/shows in the bubble. */
   bubble: string;
   speaking: boolean;
-  proposal: ProposedTask | null;
+  /** Tasks waiting for Confirm (one, or several from one sentence). */
+  proposals: ProposedTask[];
   errorKind: VoiceErrorKind | null;
+  /** True while Remi is listening for the answer to its own question. */
+  answering: boolean;
 };
+
+/** The server accepts up to 500 characters of previous context. */
+const MAX_CONTEXT = 500;
 
 const LANGUAGE = 'en-US';
 
@@ -105,8 +111,9 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     transcript: '',
     bubble: LISTENING_REPLY,
     speaking: false,
-    proposal: null,
+    proposals: [],
     errorKind: null,
+    answering: false,
   });
   const phaseRef = useRef<VoicePhase>('idle');
   const mounted = useRef(true);
@@ -116,6 +123,8 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
   const interimText = useRef('');
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What the user said before Remi asked a question; sent with the answer.
+  const followUp = useRef<string | null>(null);
   // Set after handleUtterance is defined (the timers need it).
   const finishRef = useRef<() => void>(() => {});
 
@@ -167,12 +176,18 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     [],
   );
 
-  const startRecognition = useCallback(() => {
+  /** Opens the mic. `question` keeps Remi's question on screen while answering. */
+  const startRecognition = useCallback((question?: string) => {
     handled.current = false;
     finalText.current = '';
     interimText.current = '';
     clearTimers();
-    update({ phase: 'listening', transcript: '', bubble: LISTENING_REPLY });
+    update({
+      phase: 'listening',
+      transcript: '',
+      bubble: question ?? LISTENING_REPLY,
+      answering: Boolean(question),
+    });
     // continuous: the recogniser keeps going through pauses; we decide when the
     // user is done (SILENCE_MS without new words, or a tap on Remi).
     ExpoSpeechRecognitionModule.start({
@@ -187,7 +202,8 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
   const listen = useCallback(async () => {
     Speech.stop();
     ExpoSpeechRecognitionModule.abort();
-    update({ proposal: null, errorKind: null, transcript: '' });
+    // A pending question (followUp) survives: tapping Remi is a way to answer it.
+    update({ proposals: [], errorKind: null, transcript: '' });
 
     if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
       const bubble = 'Speech recognition isn’t available here. Try Chrome, or type instead.';
@@ -229,18 +245,29 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       }
 
       const request = stripWakePhrase(text);
-      update({ phase: 'thinking', transcript: text, bubble: 'Let me think…' });
+      const previous = followUp.current;
+      update({ phase: 'thinking', transcript: text, bubble: 'Let me think…', answering: false });
       try {
-        const interpretation = await apiClient.interpret(request, timeZone);
+        const interpretation = await apiClient.interpret(request, timeZone, new Date(), previous);
         const tasks = queryClient.getQueryData<Task[]>(taskKeys.all) ?? [];
-        const reply = buildReply(interpretation, request, { tasks, timeZone });
+        // The saved utterance is the whole exchange ("remind me at 5" + "call mom").
+        const utterance = previous ? `${previous} ${request}` : request;
+        const reply = buildReply(interpretation, utterance, { tasks, timeZone });
+        followUp.current = reply.expectsAnswer ? utterance.slice(-MAX_CONTEXT) : null;
         update({
-          phase: reply.proposal ? 'confirm' : 'replying',
+          phase: reply.proposals.length > 0 ? 'confirm' : 'replying',
           bubble: reply.say,
-          proposal: reply.proposal,
+          proposals: reply.proposals,
         });
         await say(reply.say);
-        if (phaseRef.current === 'replying') update({ phase: 'idle' });
+        if (phaseRef.current === 'replying') {
+          if (reply.expectsAnswer) {
+            // Remi asked something: listen for the answer without another tap.
+            startRecognition(reply.say);
+          } else {
+            update({ phase: 'idle' });
+          }
+        }
       } catch (error) {
         const bubble =
           error instanceof NetworkError
@@ -320,10 +347,11 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
   /** Stops everything (leaving the screen, or Cancel). */
   const cancel = useCallback(() => {
     handled.current = true;
+    followUp.current = null;
     clearTimers();
     Speech.stop();
     ExpoSpeechRecognitionModule.abort();
-    update({ phase: 'idle', proposal: null, speaking: false });
+    update({ phase: 'idle', proposals: [], speaking: false, answering: false });
   }, [clearTimers, update]);
 
   const submitText = useCallback(
@@ -338,18 +366,37 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
   );
 
   const confirm = useCallback(async () => {
-    const proposal = state.proposal;
-    if (!proposal) return;
+    const pending = state.proposals;
+    if (pending.length === 0) return;
     update({ phase: 'saving' });
-    try {
-      await createTask(proposal.input);
-      update({ phase: 'saved', proposal: null, bubble: 'Saved! I’ll remind you.' });
-      await say('Saved! I’ll remind you.');
-    } catch (error) {
-      const bubble = error instanceof ApiError ? error.detail : 'I couldn’t save that. Try again.';
-      update({ phase: 'confirm', bubble });
+    // Save one by one; if one fails, keep it (and the rest) on the card to retry.
+    for (let index = 0; index < pending.length; index += 1) {
+      try {
+        await createTask(pending[index].input);
+      } catch (error) {
+        const bubble = error instanceof ApiError ? error.detail : 'I couldn’t save that. Try again.';
+        update({ phase: 'confirm', bubble, proposals: pending.slice(index) });
+        return;
+      }
     }
-  }, [say, state.proposal, update]);
+    followUp.current = null;
+    const done = pending.length === 1 ? 'Saved! I’ll remind you.' : `Saved all ${pending.length}! I’ll remind you.`;
+    update({ phase: 'saved', proposals: [], bubble: done });
+    await say(done);
+  }, [say, state.proposals, update]);
+
+  /** Drops one task from a multi-task card before confirming. */
+  const removeProposal = useCallback(
+    (index: number) => {
+      const rest = state.proposals.filter((_, i) => i !== index);
+      if (rest.length === 0) {
+        update({ phase: 'idle', proposals: [], bubble: 'Okay, nothing to save.' });
+      } else {
+        update({ proposals: rest });
+      }
+    },
+    [state.proposals, update],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -367,5 +414,5 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { ...state, listen, stopListening, cancel, confirm, submitText };
+  return { ...state, listen, stopListening, cancel, confirm, removeProposal, submitText };
 }

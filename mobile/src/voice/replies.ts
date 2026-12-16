@@ -2,7 +2,12 @@
  * Pure helpers that turn what the user said (and what the assistant understood)
  * into what Remi says back. No I/O here, so it is easy to test.
  */
-import type { AssistantInterpretation, Task, TaskCreateInput } from '@/src/api/types';
+import type {
+  AssistantInterpretation,
+  AssistantTaskPayload,
+  Task,
+  TaskCreateInput,
+} from '@/src/api/types';
 import { dayKey, formatDay, formatTime, shiftDayKey } from '@/src/utils/dates';
 
 /** The short line Remi says (and shows) when it starts listening. */
@@ -43,14 +48,90 @@ export type ProposedTask = {
   /** Shown on the confirmation card. */
   title: string;
   when: string | null;
+  /** "1 hour", "30 min" when the user said how long it takes. */
+  duration: string | null;
+  /** "Math", "Languages", ... when Remi grouped the tasks. */
+  category: string | null;
   /** Sent to the API when the user confirms. */
   input: TaskCreateInput;
 };
 
 export type RemiReply = {
   say: string;
-  proposal: ProposedTask | null;
+  /** Tasks waiting for Confirm; empty when nothing would be saved. */
+  proposals: ProposedTask[];
+  /**
+   * Remi asked a question: the app listens again right away and sends the
+   * answer together with the previous utterance.
+   */
+  expectsAnswer: boolean;
 };
+
+/** "30 min", "1 hour", "1 hour 30 min" */
+export function formatDuration(minutes: number | null | undefined): string | null {
+  if (!minutes || minutes <= 0) return null;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const parts = [];
+  if (hours) parts.push(hours === 1 ? '1 hour' : `${hours} hours`);
+  if (rest) parts.push(`${rest} min`);
+  return parts.join(' ');
+}
+
+function toProposal(
+  task: AssistantTaskPayload,
+  utterance: string,
+  confidence: number,
+  timeZone: string,
+  now: Date,
+): ProposedTask {
+  const title = capitalize(task.title);
+  const duration = formatDuration(task.duration_minutes);
+  const category = task.category ?? null;
+  const notes = [task.notes, duration ? `Takes about ${duration}.` : null].filter(Boolean).join(' ');
+  return {
+    title,
+    when: task.due_at ? spokenWhen(task.due_at, timeZone, now) : null,
+    duration,
+    category,
+    input: {
+      title,
+      notes: notes || null,
+      due_at: task.due_at,
+      repeat_rule: task.repeat_rule,
+      source: 'voice',
+      original_utterance: utterance,
+      parse_confidence: confidence,
+      // Saved on the task; when missing the server derives it from the title.
+      ...(category ? { category } : {}),
+    },
+  };
+}
+
+function manyTasksReply(
+  interpretation: AssistantInterpretation,
+  utterance: string,
+  timeZone: string,
+  now: Date,
+): RemiReply | null {
+  const tasks = interpretation.tasks ?? [];
+  if (tasks.length === 0) return null;
+  const proposals = tasks.map((task) =>
+    toProposal(task, utterance, interpretation.confidence, timeZone, now),
+  );
+  const spoken = proposals
+    .slice(0, 5)
+    .map((p) => (p.input.due_at ? `${p.title} at ${formatTime(p.input.due_at, timeZone)}` : p.title));
+  const extra = proposals.length > spoken.length ? `, plus ${proposals.length - spoken.length} more` : '';
+  const intro = interpretation.organized
+    ? `I planned ${proposals.length} tasks, hardest first while your energy is highest: `
+    : `Got it, ${proposals.length} tasks: `;
+  return {
+    say: `${intro}${joinNatural(spoken)}${extra}. Should I save them?`,
+    proposals,
+    expectsAnswer: false,
+  };
+}
 
 function joinNatural(items: string[]): string {
   if (items.length <= 1) {
@@ -105,24 +186,18 @@ export function buildReply(
       if (!task) {
         break;
       }
-      const title = capitalize(task.title);
-      const when = task.due_at ? spokenWhen(task.due_at, timeZone, now) : null;
+      const proposal = toProposal(task, utterance, interpretation.confidence, timeZone, now);
+      const { title, when } = proposal;
       return {
         say: when ? `Got it. ${title}, ${when}. Should I save it?` : `Got it. ${title}. Should I save it?`,
-        proposal: {
-          title,
-          when,
-          input: {
-            title,
-            notes: task.notes,
-            due_at: task.due_at,
-            repeat_rule: task.repeat_rule,
-            source: 'voice',
-            original_utterance: utterance,
-            parse_confidence: interpretation.confidence,
-          },
-        },
+        proposals: [proposal],
+        expectsAnswer: false,
       };
+    }
+    case 'create_tasks': {
+      const reply = manyTasksReply(interpretation, utterance, timeZone, now);
+      if (reply) return reply;
+      break;
     }
     case 'create_event': {
       const event = interpretation.event;
@@ -133,27 +208,37 @@ export function buildReply(
       const when = spokenWhen(event.start, timeZone, now);
       return {
         say: `Google Calendar isn’t connected yet, so I can save ${title} ${when} as a reminder. Should I?`,
-        proposal: {
-          title,
-          when,
-          input: {
+        expectsAnswer: false,
+        proposals: [
+          {
             title,
-            notes: event.location ? `Location: ${event.location}` : null,
-            due_at: event.start,
-            source: 'voice',
-            original_utterance: utterance,
-            parse_confidence: interpretation.confidence,
+            when,
+            duration: null,
+            category: null,
+            input: {
+              title,
+              notes: event.location ? `Location: ${event.location}` : null,
+              due_at: event.start,
+              source: 'voice',
+              original_utterance: utterance,
+              parse_confidence: interpretation.confidence,
+            },
           },
-        },
+        ],
       };
     }
     case 'query_agenda':
-      return { say: agendaReply(interpretation, context.tasks, timeZone), proposal: null };
+      return {
+        say: agendaReply(interpretation, context.tasks, timeZone),
+        proposals: [],
+        expectsAnswer: false,
+      };
     case 'complete':
     case 'snooze':
       return {
         say: 'I can’t do that by voice yet. Open the reminder in your list to change it.',
-        proposal: null,
+        proposals: [],
+        expectsAnswer: false,
       };
     case 'unknown':
       break;
@@ -163,6 +248,8 @@ export function buildReply(
     say:
       interpretation.clarifying_question ??
       'Sorry, I didn’t catch that. Try “remind me to call mom at 5 PM”.',
-    proposal: null,
+    proposals: [],
+    // Remi asked something (or didn't understand): listen for the answer.
+    expectsAnswer: true,
   };
 }
