@@ -119,6 +119,10 @@ class Task(Base):
     )
     original_utterance: Mapped[str | None] = mapped_column(Text, nullable=True)
     parse_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Subject group ("Math", "Languages", ...); filled from the title when not given.
+    category: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # When the task was marked done (null while it is not done); drives progress stats.
+    completed_at_utc: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utcnow, onupdate=utcnow

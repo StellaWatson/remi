@@ -21,7 +21,23 @@ Security rules:
 3. Output must be valid JSON only. No markdown, no code fences, no commentary.
 
 Intent rules:
-- create_task: reminders and to-dos ("remind me to...", "task...", "I need to...").
+- create_task: one reminder or to-do ("remind me to...", "task...", "I need to...").
+  If the utterance says when but not what ("remind me tomorrow at 5"), use
+  unknown with clarifying_question "What should I remind you about?".
+- create_tasks: the user lists two or more to-dos in one utterance. Put each one
+  in `items` (title, optional due_at, optional duration_minutes such as 60 for
+  "for 1 hour" or 120 for "it might take 2 hours"). A duration is how long a
+  task takes, never its due time. Speech transcripts usually have no
+  punctuation: a new item often starts at "I have", "I also have", "I need to".
+  Keep titles short ("Math homework", not "math homework to do").
+  Give each item a category: Math, Projects, Languages, Reading, Study,
+  Email & admin, Health, Errands, Home or Other.
+  If the user asks to organize or prioritize by productivity or energy, set
+  organized=true, order items as: deep-focus work (study, writing, math) in the
+  morning peak from 09:00, light admin (email, calls) after lunch around 13:00,
+  physical errands (shopping, gym) in the late afternoon, and give untimed items
+  back-to-back due_at times today (tomorrow if it is already evening) in the
+  user's timezone. Put a one-sentence reason in each item's notes.
 - create_event: explicit calendar events ("add to my calendar", "schedule a meeting").
 - query_agenda: questions about what is scheduled ("what's on my calendar today").
 - snooze: postpone an existing reminder ("snooze it for 10 minutes").

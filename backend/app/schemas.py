@@ -144,6 +144,11 @@ class TaskCreate(BaseModel):
     source: TaskSource = TaskSource.TEXT
     original_utterance: str | None = None
     parse_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    category: str | None = Field(
+        default=None,
+        max_length=40,
+        description="Subject group such as 'Math'; derived from the title when omitted.",
+    )
 
     @field_validator("title")
     @classmethod
@@ -168,6 +173,7 @@ class TaskUpdate(BaseModel):
     due_at: datetime | None = None
     repeat_rule: str | None = Field(default=None, max_length=255)
     status: TaskStatus | None = None
+    category: str | None = Field(default=None, max_length=40)
 
     @field_validator("title")
     @classmethod
@@ -221,5 +227,7 @@ class TaskOut(BaseModel):
     source: TaskSource
     original_utterance: str | None
     parse_confidence: float | None
+    category: str | None = None
+    completed_at_utc: datetime | None = None
     created_at: datetime
     updated_at: datetime

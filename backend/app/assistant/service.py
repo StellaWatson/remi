@@ -20,7 +20,29 @@ def interpret_text(
     request: InterpretRequest,
     provider: LLMProvider | None = None,
 ) -> InterpretResponse:
-    """Interpret an utterance, using the LLM only when rules are uncertain."""
+    """Interpret an utterance, using the LLM only when rules are uncertain.
+
+    When ``previous_text`` is set, the user is answering Remi's question. If the
+    answer is a complete request on its own ("remind me to buy milk at 6") it is
+    used as is; otherwise ("call mom", "at 5 pm") it is joined to the previous
+    utterance ("remind me tomorrow at 5" + "call mom").
+    """
+    if request.previous_text:
+        alone = request.model_copy(update={"previous_text": None})
+        alone_result = parse_with_rules(alone)
+        confident = alone_result.confidence >= RULES_CONFIDENCE_THRESHOLD
+        if alone_result.intent != "unknown" and confident:
+            return alone_result
+        combined = f"{request.previous_text} {request.text}"
+        request = request.model_copy(update={"text": combined, "previous_text": None})
+
+    return _interpret_single(request, provider)
+
+
+def _interpret_single(
+    request: InterpretRequest,
+    provider: LLMProvider | None,
+) -> InterpretResponse:
     rules_result = parse_with_rules(request)
 
     if provider is None or rules_result.confidence >= RULES_CONFIDENCE_THRESHOLD:

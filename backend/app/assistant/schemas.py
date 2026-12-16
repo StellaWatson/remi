@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 IntentName = Literal[
     "create_task",
+    "create_tasks",
     "create_event",
     "query_agenda",
     "snooze",
@@ -21,6 +22,8 @@ IntentName = Literal[
 ParserSource = Literal["rules", "gemma", "gemini"]
 
 MAX_UTTERANCE_LENGTH = 500
+# Upper bound on how many tasks one utterance may propose.
+MAX_TASKS_PER_UTTERANCE = 10
 
 
 def ensure_aware_utc(value: datetime | None) -> datetime | None:
@@ -48,6 +51,14 @@ class InterpretRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=MAX_UTTERANCE_LENGTH)
     timezone: str = Field(..., max_length=64)
     now: datetime = Field(..., description="Timezone-aware reference timestamp")
+    previous_text: str | None = Field(
+        default=None,
+        max_length=MAX_UTTERANCE_LENGTH,
+        description=(
+            "The user's previous utterance when ``text`` answers Remi's clarifying "
+            "question (for example previous 'remind me tomorrow at 5', text 'call mom')."
+        ),
+    )
 
     @field_validator("text")
     @classmethod
@@ -56,6 +67,13 @@ class InterpretRequest(BaseModel):
         if not cleaned:
             raise ValueError("text must not be blank")
         return cleaned
+
+    @field_validator("previous_text")
+    @classmethod
+    def strip_previous_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @field_validator("timezone")
     @classmethod
@@ -77,6 +95,12 @@ class TaskPayload(BaseModel):
     due_at: datetime | None = None
     repeat_rule: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=2000)
+    duration_minutes: int | None = Field(
+        default=None, ge=1, le=1440, description="How long the task takes, if said"
+    )
+    category: str | None = Field(
+        default=None, max_length=40, description="Subject group, e.g. Math or Languages"
+    )
 
     @field_validator("due_at")
     @classmethod
@@ -146,6 +170,15 @@ class InterpretResponse(BaseModel):
     confidence: float = Field(..., ge=0.0, le=1.0)
     parser_source: ParserSource
     task: TaskPayload | None = None
+    tasks: list[TaskPayload] | None = Field(
+        default=None,
+        max_length=MAX_TASKS_PER_UTTERANCE,
+        description="Several tasks from one utterance (intent ``create_tasks``)",
+    )
+    organized: bool = Field(
+        default=False,
+        description="True when ``tasks`` were ordered and timed by energy level on request",
+    )
     event: EventPayload | None = None
     agenda_query: AgendaPayload | None = None
     task_action: TaskActionPayload | None = None
@@ -153,6 +186,31 @@ class InterpretResponse(BaseModel):
 
 
 DEFAULT_LLM_EVENT_DURATION = timedelta(hours=1)
+
+
+class LLMTaskItem(BaseModel):
+    """One task inside a ``create_tasks`` LLM answer (extra fields forbidden)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=200)
+    due_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    duration_minutes: int | None = Field(default=None, ge=1, le=1440)
+    category: str | None = Field(default=None, max_length=40)
+
+    @field_validator("due_at")
+    @classmethod
+    def validate_due_at(cls, value: datetime | None) -> datetime | None:
+        return ensure_aware_utc(value)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("task title must not be blank")
+        return cleaned
 
 
 class LLMIntent(BaseModel):
@@ -178,6 +236,8 @@ class LLMIntent(BaseModel):
     to_utc: datetime | None = None
     target_query: str | None = Field(default=None, max_length=200)
     snooze_minutes: int | None = Field(default=None, ge=1, le=10080)
+    items: list[LLMTaskItem] | None = Field(default=None, max_length=MAX_TASKS_PER_UTTERANCE)
+    organized: bool | None = None
     clarifying_question: str | None = Field(default=None, max_length=500)
 
     @field_validator("due_at", "start", "end", "from_utc", "to_utc")
@@ -198,6 +258,8 @@ class LLMIntent(BaseModel):
         """Require the fields each intent needs; reject incoherent payloads."""
         if self.intent == "create_task" and not self.title:
             raise ValueError("create_task requires title")
+        if self.intent == "create_tasks" and not self.items:
+            raise ValueError("create_tasks requires items")
         if self.intent == "create_event":
             # Models often leave out the end or the timezone; those get safe
             # defaults in to_response(). Title and start are what we cannot guess.
@@ -225,6 +287,7 @@ class LLMIntent(BaseModel):
         uses the user's (``default_timezone``).
         """
         task = None
+        tasks = None
         event = None
         agenda = None
         action = None
@@ -236,6 +299,17 @@ class LLMIntent(BaseModel):
                 repeat_rule=self.repeat_rule,
                 notes=self.notes,
             )
+        elif self.intent == "create_tasks":
+            tasks = [
+                TaskPayload(
+                    title=item.title,
+                    due_at=item.due_at,
+                    notes=item.notes,
+                    duration_minutes=item.duration_minutes,
+                    category=item.category,
+                )
+                for item in self.items or []
+            ]
         elif self.intent == "create_event":
             assert self.start is not None  # validated as required above
             event = EventPayload(
@@ -258,6 +332,8 @@ class LLMIntent(BaseModel):
             confidence=min(max(self.confidence, 0.0), 1.0),
             parser_source=parser_source,
             task=task,
+            tasks=tasks,
+            organized=bool(self.organized) and tasks is not None,
             event=event,
             agenda_query=agenda,
             task_action=action,

@@ -14,6 +14,7 @@ from dateparser.search import search_dates
 from dateutil.relativedelta import relativedelta
 
 from app.assistant.schemas import (
+    MAX_TASKS_PER_UTTERANCE,
     AgendaPayload,
     EventPayload,
     InterpretRequest,
@@ -32,6 +33,8 @@ VAGUE_CONFIDENCE = 0.55
 AGENDA_CONFIDENCE = 0.92
 AGENDA_DEFAULT_CONFIDENCE = 0.8
 UNKNOWN_CONFIDENCE = 0.2
+MULTI_CONFIDENCE = 0.85
+NO_TITLE_QUESTION = "What should I remind you about?"
 
 _WEEKDAYS = {
     "monday": 0,
@@ -125,7 +128,7 @@ _IMPERATIVE_START = re.compile(
     r"^(?:call|buy|email|send|finish|pay|book|schedule|pick|take|make|do|clean|"
     r"water|feed|review|submit|pack|renew|check|return|order|fix|write|read|print|"
     r"update|prepare|plan|ask|tell|text|move|drop|refill|study|practice|exercise|"
-    r"walk|run|get|grab|visit|file|post|ship|sign)\b",
+    r"walk|run|get|grab|visit|file|post|ship|sign|go|shop|learn|cook|wash|attend)\b",
     re.I,
 )
 
@@ -217,23 +220,23 @@ _COMMAND_PREFIX_PATTERNS = (
         re.I,
     ),
     re.compile(
-        r"^(?:please\s+)?(?:remind\s+me|remind\s+us)\b\s*(?:to|that|about)?\s*",
+        r"^(?:please\s+)?(?:remind\s+me|remind\s+us)\b\s*(?:(?:to|that|about)\b)?\s*",
         re.I,
     ),
     re.compile(
-        r"^(?:please\s+)?(?:remember|don'?t\s+forget|dont\s+forget)\b\s*(?:to|that)?\s*",
-        re.I,
-    ),
-    re.compile(
-        r"^(?:please\s+)?(?:add|create|make|set|schedule|put|book)\s+"
-        r"(?:(?:a|an|the|my)\s+)?(?:new\s+)?"
-        r"(?:task|reminder|to-?do)\b\s*(?:to|for|about)?\s*",
+        r"^(?:please\s+)?(?:remember|don'?t\s+forget|dont\s+forget)\b\s*(?:(?:to|that)\b)?\s*",
         re.I,
     ),
     re.compile(
         r"^(?:please\s+)?(?:add|create|make|set|schedule|put|book)\s+"
         r"(?:(?:a|an|the|my)\s+)?(?:new\s+)?"
-        r"(?:event|appointment)\b\s*(?:to|for|about|with)?\s*",
+        r"(?:task|reminder|to-?do)\b\s*(?:(?:to|for|about)\b)?\s*",
+        re.I,
+    ),
+    re.compile(
+        r"^(?:please\s+)?(?:add|create|make|set|schedule|put|book)\s+"
+        r"(?:(?:a|an|the|my)\s+)?(?:new\s+)?"
+        r"(?:event|appointment)\b\s*(?:(?:to|for|about|with)\b)?\s*",
         re.I,
     ),
     re.compile(
@@ -242,6 +245,13 @@ _COMMAND_PREFIX_PATTERNS = (
         re.I,
     ),
     re.compile(r"^(?:please\s+)?(?:i\s+)?(?:need|have)\s+to\s+", re.I),
+    re.compile(
+        r"^i\s+(?:also\s+)?(?:have|ave|need|must|should|gotta|want|'?ve\s+got|got)\s+"
+        r"(?:got\s+)?(?:to\s+)?",
+        re.I,
+    ),
+    re.compile(r"^i'?ve\s+got\s+(?:to\s+)?", re.I),
+    re.compile(r"^do\s+(?=\w+ing\b)", re.I),
     re.compile(r"^(?:please\s+)?(?:note|jot\s+down|log)\s+(?:that\s+)?", re.I),
     re.compile(r"^(?:to-?do|task)\s*[:\-]\s*", re.I),
     re.compile(r"^[:\-,;]\s*"),
@@ -334,11 +344,34 @@ def _extract_title(original: str) -> str:
     working = _strip_patterns(working, _CALENDAR_PHRASE_PATTERNS)
     working = _strip_command_prefixes(working)
     working = _strip_patterns(working, _DATE_SPAN_PATTERNS)
+    working = _TRAILING_TODO.sub("", working)
     title = _clean_title(working)
     if not title:
         fallback = _strip_patterns(original, _DATE_SPAN_PATTERNS)
         title = _clean_title(_strip_command_prefixes(fallback))
-    return title or "Reminder"
+    return title if _is_meaningful_title(title) else ""
+
+
+# "math homework to do", "Emerald project to finish" -> drop the filler verb.
+_TRAILING_TODO = re.compile(
+    r"\s+(?:that\s+i\s+(?:have|need)\s+)?to\s+(?:do|finish|complete|work\s+on|get\s+done)"
+    r"(?:\s+(?:today|tomorrow|tonight))?\s*[.!?]*$",
+    re.I,
+)
+
+
+# Words that say "a reminder" without saying what it is about.
+_PLACEHOLDER_TITLES = {
+    "reminder", "a reminder", "task", "a task", "todo", "to-do", "to do",
+    "something", "it", "this", "that", "me", "one", "new",
+}
+
+
+def _is_meaningful_title(title: str) -> bool:
+    """False for "", "6", "reminder" and other titles that name nothing."""
+    if not re.search(r"[^\W\d_]{2,}", title):
+        return False
+    return title.strip().lower() not in _PLACEHOLDER_TITLES
 
 
 def _local_now(now_utc: datetime, timezone: str) -> datetime:
@@ -708,6 +741,343 @@ def _is_event(text: str) -> bool:
     return _EVENT_VERB.search(text) is not None and _EVENT_NOUN.search(text) is not None
 
 
+# --- Durations ("study Russian for 1 hour") ------------------------------------
+
+_DURATION_WORDS = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
+    "forty five": 45, "forty-five": 45, "ninety": 90,
+}
+_DURATION_AMOUNT = (
+    r"(?:(?P<half>half\s+an?\s+hour)|"
+    r"(?P<n>\d+(?:\.\d+)?|an?|one|two|three|four|five|ten|fifteen|twenty|thirty|"
+    r"forty(?:[\s-]five)?|ninety)\s+(?P<unit>hours?|hrs?|minutes?|mins?)"
+    r"(?P<and_half>\s+and\s+a\s+half)?)"
+)
+_DURATION_PATTERNS = (
+    # "and it might take 2 hours to finish", "which takes about 30 minutes"
+    re.compile(
+        r"(?:\b(?:and|but|,)\s+)?\b(?:(?:it|that|which|this|they)(?:'ll)?\s+)?"
+        r"(?:(?:might|will|would|could|should|may|can|usually|probably|normally)\s+)*"
+        r"(?:takes?|taking|lasts?|needs?)\s+(?:me\s+|us\s+)?"
+        r"(?:about\s+|around\s+|like\s+|roughly\s+|maybe\s+|at\s+least\s+)?"
+        + _DURATION_AMOUNT
+        + r"(?:\s+to\s+(?:finish|do|complete|get\s+done))?\b",
+        re.I,
+    ),
+    # "study Russian for 1 hour"
+    re.compile(r"\b(?:for|about|around)\s+" + _DURATION_AMOUNT + r"\b", re.I),
+)
+
+
+def _extract_duration(text: str) -> tuple[str, int | None]:
+    """Remove "for 1 hour" / "it might take 2 hours" and return it in minutes.
+
+    A duration says how long a task takes, not when it is due, so it must not
+    reach the date parser (which would read "2 hours" as "in 2 hours").
+    """
+    match = None
+    for pattern in _DURATION_PATTERNS:
+        match = pattern.search(text)
+        if match is not None:
+            break
+    if match is None:
+        return text, None
+    if match.group("half"):
+        minutes = 30.0
+    else:
+        raw = match.group("n").lower()
+        amount = float(_DURATION_WORDS.get(raw, 0) or raw)
+        if match.group("and_half"):
+            amount += 0.5
+        unit = match.group("unit").lower()
+        minutes = amount * 60 if unit.startswith(("hour", "hr")) else amount
+    remaining = (text[: match.start()] + " " + text[match.end() :]).strip()
+    return re.sub(r"\s{2,}", " ", remaining), max(1, min(int(round(minutes)), 1440))
+
+
+# --- Several tasks in one breath -----------------------------------------------
+
+# Where one spoken item may end and the next begin. ("also" is not here: it
+# belongs to the next item, as in "and I also have to ...".)
+_ITEM_SPLIT = re.compile(r"(\s*[,;]\s*|\.\s+|\s+(?:and|then|plus)\s+)", re.I)
+_TRAILING_JOINERS = re.compile(r"(?:[\s,]+(?:and|then|plus|also|so))+[\s,]*$", re.I)
+_LEADING_JOINERS = re.compile(r"^(?:(?:and|also|then|plus|so|oh)\b[\s,]*)+", re.I)
+# Openers that start a new to-do item ("I have to", "I need to", "I have a ...").
+_ITEM_STARTER = re.compile(
+    r"^(?:i\s+(?:also\s+)?(?:have|ave|need|must|should|gotta|want\s+to|'?ve\s+got|got)\b"
+    r"|i'?ve\s+(?:also\s+)?got\b|i'?m\s+going\s+to\b|i\s+will\b|i'?ll\b"
+    r"|(?:please\s+)?remind\s+me\b|don'?t\s+forget\b|remember\s+to\b)",
+    re.I,
+)
+# Speech recognition rarely adds punctuation, so "read my book I have a project"
+# arrives as one run. These openers mark a new item even mid-sentence...
+_MID_SENTENCE_STARTER = re.compile(
+    r"\s+(?=(?:i\s+(?:also\s+)?(?:have|need|must|should|gotta|'ve\s+got|got)\b"
+    r"|i'?ve\s+(?:also\s+)?got\b"
+    r"|i\s+(?:want|need|would\s+like)\s+you\b|(?:can|could|would)\s+you\b))",
+    re.I,
+)
+# ...unless the previous word makes them part of the same thought
+# ("remind me to tell Sam I have to leave", "call mom because I need to").
+_NO_BREAK_BEFORE = re.compile(
+    r"\b(?:that|because|since|if|when|while|so|as|until|before|after|cause|cuz)$"
+    r"|\b(?:tell|told|say|said|ask|asked|let|remind|warn|text|message)\b(?:\s+[\w']+){0,2}$",
+    re.I,
+)
+# "...organize my to-do list based on productivity" is a request about the list.
+_ORGANIZE_REQUEST = re.compile(
+    r"\b(?:organi[sz]e|prioriti[sz]e|categori[sz]e|group|sort|order|arrange|plan|"
+    r"schedule|rank|separate)\b.*"
+    r"\b(?:list|tasks?|to-?dos?|day|them|everything|these|those|it|"
+    r"productiv\w*|energy|categor\w*|sections?|groups?)\b"
+    r"|\bcategori[sz]e\b"
+    r"|\bbased\s+on\b.*\b(?:productiv\w*|energy|focus)\b"
+    r"|\b(?:productiv\w*|energy)\s+levels?\b",
+    re.I,
+)
+
+
+def _starts_item(segment: str) -> bool:
+    cleaned = _LEADING_JOINERS.sub("", segment).strip()
+    return (
+        _ITEM_STARTER.search(cleaned) is not None
+        or _IMPERATIVE_START.search(cleaned) is not None
+    )
+
+
+def _mark_mid_sentence_items(text: str) -> str:
+    """Insert "; " before mid-sentence openers so the splitter can see them."""
+    pieces: list[str] = []
+    last = 0
+    for match in _MID_SENTENCE_STARTER.finditer(text):
+        before = text[last : match.start()]
+        if _NO_BREAK_BEFORE.search(text[: match.start()]) or not before.strip():
+            continue
+        # "...to finish and I also have" -> "...to finish; I also have"
+        pieces.append(_TRAILING_JOINERS.sub("", text[last : match.start()]))
+        pieces.append("; ")
+        last = match.end()
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
+def _split_items(text: str) -> tuple[list[str], bool]:
+    """Split "I have to X I need to Y and I have to Z" into item clauses.
+
+    A segment only starts a new item when it opens like a to-do ("I have to",
+    "buy ...", "remind me ..."). Anything else stays with the previous item, so
+    "buy eggs, milk and bread" remains one task. Clauses that ask Remi to
+    organize the list are dropped and reported via the second return value.
+    """
+    parts = _ITEM_SPLIT.split(_mark_mid_sentence_items(text))
+    items: list[str] = []
+    current = ""
+    organize = False
+    in_meta = False
+    for index in range(0, len(parts), 2):
+        segment = parts[index].strip()
+        separator = parts[index - 1] if index else ""
+        if not segment:
+            continue
+        if _ORGANIZE_REQUEST.search(segment):
+            organize = True
+            in_meta = True
+            continue
+        starts = _starts_item(segment)
+        if in_meta and not starts:
+            continue  # still part of the "organize it like this" request
+        in_meta = False
+        if current and starts:
+            items.append(current)
+            current = _LEADING_JOINERS.sub("", segment).strip()
+        elif current:
+            current = f"{current}{separator}{segment}"
+        else:
+            current = _LEADING_JOINERS.sub("", segment).strip()
+    if current:
+        items.append(current)
+    return [_TRAILING_JOINERS.sub("", item).strip() for item in items], organize
+
+
+# --- Categories and energy ------------------------------------------------------
+
+# Checked in order: the first match wins ("math homework" is Math, not Study).
+_CATEGORIES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Math", re.compile(
+        r"\b(?:math\w*|maths|algebra|calculus|geometry|statistics|trigonometry|equations?)\b",
+        re.I,
+    )),
+    ("Projects", re.compile(
+        r"\b(?:projects?|ml|machine\s+learning|ai|models?|datasets?|code|coding|"
+        r"program\w*|app|website|thesis|research|prototype)\b",
+        re.I,
+    )),
+    ("Languages", re.compile(
+        r"\b(?:french|russian|english|spanish|german|italian|chinese|japanese|korean|"
+        r"arabic|turkish|uzbek|languages?|vocabulary|grammar|duolingo|speaking)\b",
+        re.I,
+    )),
+    ("Reading", re.compile(r"\b(?:read\w*|books?|novels?|chapters?|articles?)\b", re.I)),
+    ("Study", re.compile(
+        r"\b(?:stud\w*|learn\w*|homework|exams?|tests?|quiz|essays?|lessons?|lectures?|"
+        r"courses?|revis\w*|physics|chemistry|biology|history|assignments?)\b",
+        re.I,
+    )),
+    ("Email & admin", re.compile(
+        r"\b(?:e-?mails?|inbox|calls?|phone|messages?|texts?|reply|respond|pay|bills?|"
+        r"invoices?|forms?|paperwork|admin|slack|chats?)\b",
+        re.I,
+    )),
+    ("Health", re.compile(
+        r"\b(?:gym|workout|work\s+out|exercise|run|running|jog\w*|yoga|walk\w*|"
+        r"doctor|dentist|meditat\w*|swim\w*|stretch\w*)\b",
+        re.I,
+    )),
+    ("Errands", re.compile(
+        r"\b(?:shop\w*|grocer\w*|buy|store|market|mall|errands?|pick\s+up|drop\s+off|"
+        r"post\s+office|bank|pharmacy)\b",
+        re.I,
+    )),
+    ("Home", re.compile(
+        r"\b(?:clean\w*|laundry|wash\w*|cook\w*|dishes|tidy|vacuum\w*|chores?)\b", re.I
+    )),
+)
+_DEFAULT_CATEGORY = "Other"
+
+
+def subject_category(title: str) -> str:
+    """Group a task title into a subject ("Math", "Languages", ... or "Other")."""
+    for name, pattern in _CATEGORIES:
+        if pattern.search(title):
+            return name
+    return _DEFAULT_CATEGORY
+
+
+_subject_category = subject_category
+
+
+# energy -> (order, earliest local start hour, default minutes, note)
+_ENERGY_PLAN = {
+    "deep": (0, 9, 60, "Hard focus work, so it's in your morning peak."),
+    "routine": (1, 10, 30, "Steady practice, after the hardest work."),
+    "light": (2, 13, 30, "Light task for the after-lunch dip."),
+    "active": (3, 15, 60, "Active task for the late afternoon."),
+    "wind_down": (4, 19, 30, "Easy reading to wind down in the evening."),
+}
+_CATEGORY_ENERGY = {
+    "Math": "deep",
+    "Projects": "deep",
+    "Study": "deep",
+    "Languages": "routine",
+    "Other": "routine",
+    "Email & admin": "light",
+    "Health": "active",
+    "Errands": "active",
+    "Home": "active",
+    "Reading": "wind_down",
+}
+_DAY_END_HOUR = 21
+
+
+def _energy_category(title: str) -> str:
+    return _CATEGORY_ENERGY[_subject_category(title)]
+
+
+def _round_up(value: datetime, minutes: int = 30) -> datetime:
+    value = value.replace(second=0, microsecond=0)
+    remainder = value.minute % minutes
+    return value if remainder == 0 else value + timedelta(minutes=minutes - remainder)
+
+
+def _organize_by_energy(
+    tasks: list[TaskPayload], timezone: str, now_utc: datetime
+) -> list[TaskPayload]:
+    """Order tasks by energy need and give untimed ones a slot.
+
+    Common productivity guidance: hard, focused work (math, projects) in the
+    morning peak, steady practice (languages) next, light admin in the
+    after-lunch dip, physical errands in the late afternoon and easy reading
+    in the evening. Tasks the user already gave a time keep it.
+    """
+    tz = ZoneInfo(timezone)
+    local_now = now_utc.astimezone(tz)
+    day = local_now.date()
+    if local_now.hour >= _DAY_END_HOUR - 3:
+        day = day + timedelta(days=1)
+    cursor = datetime(day.year, day.month, day.day, 9, 0, tzinfo=tz)
+    cursor = max(cursor, _round_up(local_now + timedelta(minutes=5)))
+
+    indexed = sorted(
+        enumerate(tasks),
+        key=lambda pair: (_ENERGY_PLAN[_energy_category(pair[1].title)][0], pair[0]),
+    )
+    planned: list[TaskPayload] = []
+    for _, task in indexed:
+        _, start_hour, default_minutes, note = _ENERGY_PLAN[_energy_category(task.title)]
+        minutes = task.duration_minutes or default_minutes
+        if task.due_at is not None:
+            planned.append(task.model_copy(update={"notes": task.notes or note}))
+            continue
+        earliest = cursor.replace(hour=start_hour, minute=0)
+        start = max(cursor, earliest)
+        if start.hour >= _DAY_END_HOUR:
+            next_day = start.date() + timedelta(days=1)
+            start = datetime(next_day.year, next_day.month, next_day.day, 9, 0, tzinfo=tz)
+        cursor = start + timedelta(minutes=minutes)
+        planned.append(
+            task.model_copy(
+                update={
+                    "due_at": start.astimezone(UTC),
+                    "duration_minutes": minutes,
+                    "notes": task.notes or note,
+                }
+            )
+        )
+    return sorted(planned, key=lambda task: task.due_at or datetime.max.replace(tzinfo=UTC))
+
+
+def _parse_task_clause(clause: str, timezone: str, now_utc: datetime) -> TaskPayload | None:
+    """Parse one spoken to-do item; None when it names nothing to do."""
+    text, duration = _extract_duration(clause)
+    title = _extract_title(text)
+    if not title:
+        return None
+    repeat_rule, recurring_due = _extract_recurrence(text, timezone, now_utc)
+    date_result = _parse_datetime(text, timezone, now_utc)
+    return TaskPayload(
+        title=title,
+        due_at=recurring_due or date_result.value_utc,
+        repeat_rule=repeat_rule,
+        duration_minutes=duration,
+        category=_subject_category(title),
+    )
+
+
+def _parse_many(compact: str, request: InterpretRequest) -> InterpretResponse | None:
+    """Return a ``create_tasks`` result when the user listed several to-dos."""
+    if _CALENDAR_MARKER.search(compact):
+        return None
+    items, organize = _split_items(compact)
+    # Every item must open like a to-do; "disregard X and return Y" is not a list.
+    if len(items) < 2 or not all(_starts_item(item) for item in items):
+        return None
+    tasks = [_parse_task_clause(item, request.timezone, request.now) for item in items]
+    found = [task for task in tasks if task is not None]
+    if len(found) < 2:
+        return None
+    found = found[:MAX_TASKS_PER_UTTERANCE]
+    if organize:
+        found = _organize_by_energy(found, request.timezone, request.now)
+    return InterpretResponse(
+        intent="create_tasks",
+        confidence=MULTI_CONFIDENCE if len(found) == len(tasks) else VAGUE_CONFIDENCE,
+        parser_source="rules",
+        tasks=found,
+        organized=organize,
+    )
+
+
 # Hesitations that speech recognition writes down ("um", "uh") carry no meaning.
 _FILLERS = re.compile(r"(?<![\w'])(?:u+m+|u+h+m*|e+r+m*|h+m+|m{2,}|a+h+)(?![\w'])[,.]?\s*", re.I)
 # Polite openings in front of the actual request.
@@ -778,6 +1148,14 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             clarifying_question="Which reminder should I mark as done?",
         )
 
+    many = _parse_many(compact, request)
+    if many is not None:
+        return many
+    items, organize = _split_items(compact)
+    if organize and len(items) == 1:
+        compact = items[0]  # "I have to study, organize my day" -> one task
+
+    compact, duration = _extract_duration(compact)
     title = _extract_title(compact)
     repeat_rule, recurring_due = _extract_recurrence(compact, request.timezone, request.now)
     date_result = _parse_datetime(compact, request.timezone, request.now)
@@ -785,6 +1163,13 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
     vague = _VAGUE_TIME.search(compact) is not None
 
     if _is_event(compact):
+        if not title:
+            return InterpretResponse(
+                intent="unknown",
+                confidence=VAGUE_CONFIDENCE,
+                parser_source="rules",
+                clarifying_question="What should I put on your calendar?",
+            )
         start = due_at
         if start is None:
             return InterpretResponse(
@@ -819,7 +1204,22 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             and not compact.rstrip().endswith("?")
             and _IMPERATIVE_START.search(compact) is not None
         )
+        # "I have math homework, it might take 2 hours": an opener plus a stated
+        # duration or time is a to-do even without "remind me".
+        or (
+            (due_at is not None or duration is not None)
+            and not compact.rstrip().endswith("?")
+            and _starts_item(compact)
+        )
     )
+    if looks_like_task and not title:
+        # "Remind me tomorrow at 5" says when, but not what.
+        return InterpretResponse(
+            intent="unknown",
+            confidence=VAGUE_CONFIDENCE,
+            parser_source="rules",
+            clarifying_question=NO_TITLE_QUESTION,
+        )
     if looks_like_task:
         needs_time = due_at is None
         is_vague = needs_time or vague or date_result.ambiguous
@@ -837,6 +1237,7 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
                 title=title,
                 due_at=due_at,
                 repeat_rule=repeat_rule,
+                duration_minutes=duration,
             ),
             clarifying_question=clarifying,
         )

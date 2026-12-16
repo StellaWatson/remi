@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.assistant.rules import subject_category
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import Task, TaskStatus, User
@@ -29,6 +30,16 @@ def _get_task_or_404(db: Session, task_id: uuid.UUID, user_id: uuid.UUID) -> Tas
             detail="Task not found",
         )
     return task
+
+
+def _set_completion(task: Task, new_status: str) -> None:
+    """Change status and keep ``completed_at_utc`` in step with it."""
+    if new_status == TaskStatus.DONE.value:
+        if task.status != TaskStatus.DONE.value or task.completed_at_utc is None:
+            task.completed_at_utc = datetime.now(UTC)
+    else:
+        task.completed_at_utc = None
+    task.status = new_status
 
 
 def _local_day_utc_bounds(now_utc: datetime, user_timezone: str) -> tuple[datetime, datetime]:
@@ -88,6 +99,7 @@ def create_task(
         source=payload.source.value,
         original_utterance=payload.original_utterance,
         parse_confidence=payload.parse_confidence,
+        category=payload.category or subject_category(payload.title),
     )
     db.add(task)
     db.commit()
@@ -136,6 +148,7 @@ def update_task(
         task.due_at_utc = updates.pop("due_at")
     if "status" in updates and updates["status"] is not None:
         updates["status"] = updates["status"].value
+        _set_completion(task, updates.pop("status"))
 
     for field_name, value in updates.items():
         setattr(task, field_name, value)
@@ -165,7 +178,7 @@ def complete_task(
 ) -> Task:
     """Mark an owned task as completed."""
     task = _get_task_or_404(db, task_id, current_user.id)
-    task.status = TaskStatus.DONE.value
+    _set_completion(task, TaskStatus.DONE.value)
     db.commit()
     db.refresh(task)
     return task
@@ -187,7 +200,7 @@ def snooze_task(
         new_due = datetime.now(UTC) + timedelta(minutes=payload.minutes)
 
     task.due_at_utc = new_due
-    task.status = TaskStatus.SNOOZED.value
+    _set_completion(task, TaskStatus.SNOOZED.value)
     db.commit()
     db.refresh(task)
     return task
