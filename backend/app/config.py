@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     TTS_MODEL: str = "gemini-3.8-flash-lite-tts"
     TTS_TIMEOUT_SECONDS: float = 20.0
 
+    # Public privacy policy (GET /privacy). Shown as the contact for privacy questions
+    # and deletion requests; leave empty until a support address exists.
+    PRIVACY_CONTACT_EMAIL: str | None = None
+    APP_DISPLAY_NAME: str = "Remi"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

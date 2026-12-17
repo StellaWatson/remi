@@ -1,8 +1,9 @@
-"""The signed-in user's own profile: read it, edit name/timezone, change password."""
+"""The signed-in user's own profile: read, edit, change password, delete the account."""
 
+import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -10,9 +11,16 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models import RefreshToken, User
 from app.routers.auth import _issue_token_pair
-from app.schemas import PasswordChangeRequest, ProfileUpdate, TokenPair, UserOut
+from app.schemas import (
+    AccountDeleteRequest,
+    PasswordChangeRequest,
+    ProfileUpdate,
+    TokenPair,
+    UserOut,
+)
 from app.security import hash_password, verify_password
 
+logger = logging.getLogger("voicetodo.account")
 router = APIRouter(prefix="/me", tags=["Profile"])
 
 
@@ -71,3 +79,26 @@ def change_password(
     tokens = _issue_token_pair(db, current_user.id)
     db.commit()
     return tokens
+
+
+@router.post("/delete", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def delete_account(
+    payload: AccountDeleteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Permanently delete the account with all its tasks and sessions.
+
+    Requires the password again. Tasks and refresh tokens are removed with the
+    user (ORM cascade plus ON DELETE CASCADE), so nothing personal is left.
+    """
+    if not verify_password(payload.password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password is incorrect",
+        )
+    user_id = current_user.id
+    db.delete(current_user)
+    db.commit()
+    logger.info("account_deleted user_id=%s", user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

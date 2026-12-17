@@ -124,6 +124,12 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class AccountDeleteRequest(BaseModel):
+    """Deleting the account is permanent, so the password must be entered again."""
+
+    password: str = Field(..., min_length=1, max_length=128)
+
+
 class AuthResponse(BaseModel):
     """Combined user profile and issued token pair."""
 

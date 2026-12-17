@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
-from app.routers import assistant, auth, me, speech, tasks
+from app.routers import assistant, auth, legal, me, speech, tasks
 from app.schemas import HealthOut
 
 logger = logging.getLogger("voicetodo.main")
@@ -71,6 +71,8 @@ def create_app() -> FastAPI:
     application.include_router(assistant.router, prefix="/api/v1")
     application.include_router(me.router, prefix="/api/v1")
     application.include_router(speech.router, prefix="/api/v1")
+    # Public pages for the app stores (no /api prefix, no login).
+    application.include_router(legal.router)
     return application
 
 
