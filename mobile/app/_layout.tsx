@@ -136,6 +136,7 @@ function RootNavigator() {
           />
           <Stack.Screen name="task/[id]" options={{ title: 'Edit reminder' }} />
           <Stack.Screen name="profile" options={{ title: 'Edit profile' }} />
+          <Stack.Screen name="change-password" options={{ title: 'Change password' }} />
           <Stack.Screen name="completed" options={{ title: 'Completed' }} />
           <Stack.Screen name="growth" options={{ title: 'How Remi grows' }} />
           <Stack.Screen

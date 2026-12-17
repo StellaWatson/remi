@@ -6,6 +6,7 @@ const mockUpdateProfile = jest.fn();
 const mockChangePassword = jest.fn();
 const mockInvalidate = jest.fn(async () => undefined);
 const mockToast = jest.fn();
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
 
 jest.mock('@ant-design/react-native', () => {
   const { Text } = jest.requireActual('react-native');
@@ -34,6 +35,7 @@ jest.mock('@/src/components/TimezonePicker', () => {
     ),
   };
 });
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/src/components/OfflineBanner', () => ({ OfflineBanner: () => null }));
 jest.mock('@/src/offline/network', () => ({ useIsOnline: () => true }));
 jest.mock('@/src/query/client', () => ({ queryClient: { invalidateQueries: () => mockInvalidate() } }));
@@ -71,34 +73,9 @@ test('saves name and timezone and reloads tasks when the timezone changes', asyn
   expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ content: 'Profile saved' }));
 });
 
-test('checks the new password before calling the server', async () => {
+test('Change password opens its own screen', async () => {
   await render(<ProfileScreen />);
-
-  await fireEvent.changeText(screen.getByTestId('password-current'), 'old-password');
-  await fireEvent.changeText(screen.getByTestId('password-new'), 'new-password-1');
-  await fireEvent.changeText(screen.getByTestId('password-confirm'), 'different-1');
+  expect(screen.queryByTestId('password-current')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
-
-  expect(screen.getByText('Passwords don’t match.')).toBeTruthy();
-  expect(mockChangePassword).not.toHaveBeenCalled();
-});
-
-test('changes the password and shows a server error when the current one is wrong', async () => {
-  mockChangePassword.mockRejectedValueOnce(new Error('Current password is incorrect'));
-  await render(<ProfileScreen />);
-
-  await fireEvent.changeText(screen.getByTestId('password-current'), 'wrong-password');
-  await fireEvent.changeText(screen.getByTestId('password-new'), 'new-password-1');
-  await fireEvent.changeText(screen.getByTestId('password-confirm'), 'new-password-1');
-  await fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
-
-  expect(mockChangePassword).toHaveBeenCalledWith({
-    current_password: 'wrong-password',
-    new_password: 'new-password-1',
-  });
-  expect(screen.getByTestId('password-error')).toHaveTextContent(/Current password is incorrect/);
-
-  mockChangePassword.mockResolvedValueOnce(undefined);
-  await fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ content: 'Password changed' }));
+  expect(mockRouter.push).toHaveBeenCalledWith('/change-password');
 });

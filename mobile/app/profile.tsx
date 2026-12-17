@@ -1,4 +1,5 @@
 import { Toast } from '@ant-design/react-native';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -13,29 +14,21 @@ import { useIsOnline } from '@/src/offline/network';
 import { queryClient } from '@/src/query/client';
 import { fonts, spacing, useTheme } from '@/src/theme';
 import { taskKeys } from '@/src/tasks/keys';
-import { validatePassword } from '@/src/utils/validation';
 
 const NAME_MAX = 80;
 
-/** Edit name and timezone, and change the password. Email is shown but not editable yet. */
+/** Edit name and timezone; the password is changed on its own screen. */
 export default function ProfileScreen() {
   const theme = useTheme();
+  const router = useRouter();
   const isOnline = useIsOnline();
   const user = useAuthStore((state) => state.user);
   const updateProfile = useAuthStore((state) => state.updateProfile);
-  const changePassword = useAuthStore((state) => state.changePassword);
 
   const [name, setName] = useState(user?.display_name ?? '');
   const [timezone, setTimezone] = useState(user?.timezone ?? 'UTC');
   const [saving, setSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordErrors, setPasswordErrors] = useState<{ current?: string; next?: string; confirm?: string }>({});
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [changing, setChanging] = useState(false);
 
   if (!user) {
     return null;
@@ -66,31 +59,6 @@ export default function ProfileScreen() {
     }
   };
 
-  const submitPassword = async () => {
-    const errors = {
-      current: currentPassword ? undefined : 'Enter your current password.',
-      next: validatePassword(newPassword) ?? undefined,
-      confirm: confirmPassword === newPassword ? undefined : 'Passwords don’t match.',
-    };
-    setPasswordErrors(errors);
-    setPasswordError(null);
-    if (errors.current || errors.next || errors.confirm) {
-      return;
-    }
-    setChanging(true);
-    try {
-      await changePassword({ current_password: currentPassword, new_password: newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      Toast.success({ content: 'Password changed', duration: 1.5 });
-    } catch (error) {
-      setPasswordError(describeAuthError(error));
-    } finally {
-      setChanging(false);
-    }
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SageBackground />
@@ -113,6 +81,7 @@ export default function ProfileScreen() {
               textContentType="name"
               maxLength={NAME_MAX}
               testID="profile-name"
+              style={styles.nameInput}
             />
             <Row label="Email" value={user.email} />
             <TimezonePicker value={timezone} onChange={setTimezone} />
@@ -138,64 +107,12 @@ export default function ProfileScreen() {
             />
           </View>
 
-          <ListHeader>Change password</ListHeader>
-          <Group>
-            <TextField
-              label="Current"
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
-              placeholder="Current password"
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="current-password"
-              textContentType="password"
-              error={passwordErrors.current}
-              testID="password-current"
-            />
-            <TextField
-              label="New"
-              value={newPassword}
-              onChangeText={setNewPassword}
-              placeholder="8+ characters"
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="new-password"
-              textContentType="newPassword"
-              error={passwordErrors.next}
-              testID="password-new"
-            />
-            <TextField
-              label="Confirm"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              placeholder="New password again"
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="new-password"
-              textContentType="newPassword"
-              error={passwordErrors.confirm}
-              testID="password-confirm"
-            />
-          </Group>
-          <Text style={[styles.footnote, { color: theme.textMuted }]}>
-            Other phones signed in to this account will be signed out.
-          </Text>
-
-          {passwordError ? (
-            <View style={styles.notice} testID="password-error">
-              <Notice icon="exclamation-circle" tone="danger">
-                {passwordError}
-              </Notice>
-            </View>
-          ) : null}
-
-          <View style={styles.action}>
+          <ListHeader>Security</ListHeader>
+          <View style={styles.passwordButton}>
             <Button
               title="Change password"
               variant="secondary"
-              onPress={() => void submitPassword()}
-              loading={changing}
-              disabled={!isOnline}
+              onPress={() => router.push('/change-password')}
             />
           </View>
         </ScrollView>
@@ -219,6 +136,13 @@ const styles = StyleSheet.create({
   },
   notice: {
     marginTop: spacing.lg,
+  },
+  nameInput: {
+    // Same side as the email and timezone values below it.
+    textAlign: 'right',
+  },
+  passwordButton: {
+    marginHorizontal: spacing.md,
   },
   action: {
     marginTop: spacing.lg,

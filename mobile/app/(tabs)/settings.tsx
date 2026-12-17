@@ -1,14 +1,13 @@
 import { Modal } from '@ant-design/react-native';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { API_BASE_URL } from '@/src/api/baseUrl';
 import { useAuthStore } from '@/src/auth/authStore';
 import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
-import { Remi } from '@/src/components/Remi';
-import { Group, ListHeader, NavBar, Row, SwitchRow } from '@/src/components/ui/Ant';
+import { Group, ListHeader, NavBar, Row } from '@/src/components/ui/Ant';
 import { Button } from '@/src/components/ui/Button';
 import { Screen } from '@/src/components/ui/Screen';
 import { useIsOnline } from '@/src/offline/network';
@@ -17,6 +16,13 @@ import { queryClient } from '@/src/query/client';
 import { fonts, spacing, useTheme } from '@/src/theme';
 import { taskKeys } from '@/src/tasks/keys';
 import { formatClock, formatDay } from '@/src/utils/dates';
+
+/** The installed app's version, e.g. "0.1.0 (build 3)"; just "0.1.0" on web. */
+function appVersion(): string {
+  const version = Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? '0.0.0';
+  const build = Constants.nativeBuildVersion;
+  return build ? `${version} (build ${build})` : version;
+}
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -97,23 +103,6 @@ export default function SettingsScreen() {
           />
         </Group>
 
-        <ListHeader>Hey Remi</ListHeader>
-        <Group>
-          <SwitchRow
-            label="Always listening"
-            description="Off. Arrives with the wake word, and runs only on this phone."
-            checked={false}
-            disabled
-            onChange={() => undefined}
-            thumb={
-              <View style={styles.sleepingRemi}>
-                <Remi pose="sleeping" size={52} accessibilityLabel={null} />
-              </View>
-            }
-          />
-          <Row label="Talk to Remi" description="Tap Remi in the tab bar to start listening." />
-        </Group>
-
         <ListHeader>Sync</ListHeader>
         <Group>
           <Row label="Connection" value={isOnline ? 'Online' : 'Offline'} />
@@ -135,15 +124,9 @@ export default function SettingsScreen() {
           />
         </View>
 
-        <ListHeader>Integrations</ListHeader>
-        <Group>
-          <Row label="Google Calendar" value="Not connected" description="Connecting arrives in a later update." />
-        </Group>
-
         <ListHeader>About</ListHeader>
         <Group>
-          <Row label="Version" value="0.1.0" />
-          <Row label="API" value={API_BASE_URL} />
+          <Row label="Version" value={appVersion()} />
         </Group>
 
         <View style={styles.action}>
@@ -180,13 +163,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 17,
     fontFamily: fonts.bold,
-  },
-  sleepingRemi: {
-    width: 52,
-    height: 60,
-    overflow: 'hidden',
-    marginLeft: -8,
-    marginVertical: -8,
   },
   action: {
     marginHorizontal: spacing.md,

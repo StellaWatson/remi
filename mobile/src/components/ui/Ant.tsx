@@ -71,7 +71,7 @@ export function Row({ label, value, description, thumb, extra, arrow, tone = 'de
         {description ? <Text style={[styles.rowDescription, { color: theme.textMuted }]}>{description}</Text> : null}
       </View>
       {value ? (
-        <Text style={[styles.rowValue, { color: theme.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.rowValue, { color: theme.textMuted }]} numberOfLines={2}>
           {value}
         </Text>
       ) : null}
@@ -216,6 +216,7 @@ const styles = StyleSheet.create({
   },
   rowBody: {
     flex: 1,
+    flexShrink: 0,
     gap: 2,
   },
   rowLabel: {
@@ -230,7 +231,10 @@ const styles = StyleSheet.create({
   rowValue: {
     fontSize: 15,
     fontFamily: fonts.light,
-    maxWidth: '55%',
+    // Long values (an email address) use most of the row and wrap instead of "…".
+    maxWidth: '72%',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   tag: {
     height: 22,
