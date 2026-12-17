@@ -1,0 +1,122 @@
+"""Text-to-speech for Remi's voice, behind a swappable provider interface.
+
+The real provider calls Gemini text-to-speech; tests inject ``FakeTTSProvider``
+so the suite never touches the network. The text is only spoken, never
+interpreted, so it cannot trigger actions.
+"""
+
+import base64
+import logging
+from typing import Literal, Protocol
+
+from app.config import get_settings
+
+logger = logging.getLogger("voicetodo.speech")
+
+VoiceStyle = Literal["woman_cheerful", "woman_normal", "man_cheerful", "man_normal"]
+
+# Prebuilt Gemini voices; gender and persona checked against GET /v1beta/voices.
+VOICES: dict[VoiceStyle, tuple[str, str]] = {
+    # style -> (voice, delivery)
+    "woman_cheerful": ("Zephyr", "cheerful, warm and upbeat, like a friendly companion"),
+    "woman_normal": ("Callirrhoe", "calm, natural and friendly, conversational"),
+    "man_cheerful": ("Puck", "cheerful, warm and upbeat, like a friendly companion"),
+    "man_normal": ("Achird", "calm, natural and friendly, conversational"),
+}
+
+
+class TTSError(Exception):
+    """Raised when speech could not be generated."""
+
+
+class TTSProvider(Protocol):
+    model: str
+
+    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
+        """Return a complete WAV file (24 kHz, mono, 16-bit PCM)."""
+        ...
+
+
+class GeminiTTSProvider:
+    """Gemini text-to-speech through the Interactions API (google-genai >= 2.25)."""
+
+    def __init__(self, api_key: str, model: str, timeout_seconds: float = 20.0) -> None:
+        from google import genai
+
+        # TTS models are served on v1beta only (v1 returns 404).
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta", "timeout": int(timeout_seconds * 1000)},
+        )
+        self.model = model
+
+    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
+        name, style = VOICES[voice]
+        try:
+            interaction = self._client.interactions.create(
+                model=self.model,
+                input=[
+                    {
+                        "type": "text",
+                        "text": text,
+                        # Delivery goes in metadata: inline "say cheerfully" would be read aloud.
+                        "annotations": [{"type": "speech_metadata", "style": style}],
+                    }
+                ],
+                response_format={"type": "audio"},
+                generation_config={"speech_config": [{"voice": name}]},
+            )
+            audio = base64.b64decode(interaction.output_audio.data)
+        except Exception as exc:  # network, auth, quota, unexpected shape
+            raise TTSError(f"{type(exc).__name__}: speech generation failed") from exc
+        if not audio.startswith(b"RIFF"):
+            raise TTSError("speech was not a WAV file")
+        return audio
+
+
+class FakeTTSProvider:
+    """Deterministic provider for tests: a tiny valid WAV, or a scripted error."""
+
+    model = "fake-tts"
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls: list[tuple[str, VoiceStyle]] = []
+        self._error = error
+
+    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
+        self.calls.append((text, voice))
+        if self._error is not None:
+            raise self._error
+        return silent_wav()
+
+
+def silent_wav(samples: int = 240) -> bytes:
+    """A valid 24 kHz mono 16-bit WAV with ``samples`` frames of silence."""
+    data = b"\x00\x00" * samples
+    header = (
+        b"RIFF"
+        + (36 + len(data)).to_bytes(4, "little")
+        + b"WAVEfmt "
+        + (16).to_bytes(4, "little")
+        + (1).to_bytes(2, "little")  # PCM
+        + (1).to_bytes(2, "little")  # mono
+        + (24000).to_bytes(4, "little")
+        + (48000).to_bytes(4, "little")  # byte rate
+        + (2).to_bytes(2, "little")  # block align
+        + (16).to_bytes(2, "little")  # bits per sample
+        + b"data"
+        + len(data).to_bytes(4, "little")
+    )
+    return header + data
+
+
+def get_tts_provider() -> TTSProvider | None:
+    """The configured provider, or None when Remi should use the phone's voice."""
+    settings = get_settings()
+    if not settings.TTS_ENABLED or not settings.GEMINI_API_KEY:
+        return None
+    return GeminiTTSProvider(
+        api_key=settings.GEMINI_API_KEY,
+        model=settings.TTS_MODEL,
+        timeout_seconds=settings.TTS_TIMEOUT_SECONDS,
+    )

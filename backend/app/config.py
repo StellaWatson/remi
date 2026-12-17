@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: float = 10.0
     LLM_MAX_RETRIES: int = 1
 
+    # Remi's spoken voice (Gemini text-to-speech). Needs GEMINI_API_KEY; without
+    # it, or with TTS_ENABLED=false, the app uses the phone's built-in voice.
+    TTS_ENABLED: bool = True
+    TTS_MODEL: str = "gemini-3.8-flash-lite-tts"
+    TTS_TIMEOUT_SECONDS: float = 20.0
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
