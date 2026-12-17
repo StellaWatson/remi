@@ -10,6 +10,7 @@ import { TimezonePicker } from '@/src/components/TimezonePicker';
 import { Group, ListHeader, NavBar, Notice } from '@/src/components/ui/Ant';
 import { Button } from '@/src/components/ui/Button';
 import { TextField } from '@/src/components/ui/TextField';
+import { openPrivacyPolicy } from '@/src/legal';
 import { fonts, spacing, useTheme } from '@/src/theme';
 import { SageBackground } from '@/src/components/SageBackground';
 import {
@@ -163,6 +164,13 @@ export default function RegisterScreen() {
 
           <View style={styles.actions}>
             <Button title="Create account" onPress={() => void handleSubmit()} loading={submitting} />
+            <Text style={[styles.muted, styles.legal, { color: theme.textMuted }]}>
+              By creating an account you agree to the{' '}
+              <Text style={{ color: theme.primaryText }} onPress={openPrivacyPolicy} accessibilityRole="link">
+                Privacy Policy
+              </Text>
+              .
+            </Text>
             <View style={styles.switchRow}>
               <Text style={[styles.muted, { color: theme.textMuted }]}>Already have one?</Text>
               <Link href="/login" replace>
@@ -177,6 +185,10 @@ export default function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
+  legal: {
+    textAlign: 'center',
+    fontSize: 13,
+  },
   safe: { flex: 1 },
   flex: { flex: 1 },
   back: {

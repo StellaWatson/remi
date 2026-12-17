@@ -79,3 +79,9 @@ test('Change password opens its own screen', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
   expect(mockRouter.push).toHaveBeenCalledWith('/change-password');
 });
+
+test('Delete account opens the confirmation screen', async () => {
+  await render(<ProfileScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Delete account' }));
+  expect(mockRouter.push).toHaveBeenCalledWith('/delete-account');
+});

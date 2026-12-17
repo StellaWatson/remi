@@ -15,6 +15,7 @@ import { useSyncStore } from '@/src/offline/queueService';
 import { queryClient } from '@/src/query/client';
 import { fonts, spacing, useTheme } from '@/src/theme';
 import { taskKeys } from '@/src/tasks/keys';
+import { openPrivacyPolicy } from '@/src/legal';
 import { formatClock, formatDay } from '@/src/utils/dates';
 
 /** The installed app's version, e.g. "0.1.0 (build 3)"; just "0.1.0" on web. */
@@ -101,6 +102,13 @@ export default function SettingsScreen() {
               </View>
             }
           />
+          <Row
+            label="Delete account"
+            tone="danger"
+            arrow
+            onPress={() => router.push('/delete-account')}
+            accessibilityHint="Permanently delete your account and all tasks"
+          />
         </Group>
 
         <ListHeader>Sync</ListHeader>
@@ -127,6 +135,7 @@ export default function SettingsScreen() {
         <ListHeader>About</ListHeader>
         <Group>
           <Row label="Version" value={appVersion()} />
+          <Row label="Privacy policy" arrow onPress={openPrivacyPolicy} />
         </Group>
 
         <View style={styles.action}>

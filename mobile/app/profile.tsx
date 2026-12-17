@@ -115,6 +115,10 @@ export default function ProfileScreen() {
               onPress={() => router.push('/change-password')}
             />
           </View>
+
+          <View style={styles.deleteButton}>
+            <Button title="Delete account" variant="danger" onPress={() => router.push('/delete-account')} />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -143,6 +147,10 @@ const styles = StyleSheet.create({
   },
   passwordButton: {
     marginHorizontal: spacing.md,
+  },
+  deleteButton: {
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
   },
   action: {
     marginTop: spacing.lg,

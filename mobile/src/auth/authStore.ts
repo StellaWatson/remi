@@ -20,6 +20,8 @@ type AuthState = {
   updateProfile: (input: ProfileUpdate) => Promise<AuthUser>;
   /** Changes the password; this device stays signed in with the new tokens. */
   changePassword: (input: PasswordChangeInput) => Promise<void>;
+  /** Deletes the account on the server, then clears everything on this device. */
+  deleteAccount: (password: string) => Promise<void>;
   /** Called by the API client when a refresh token is rejected. */
   sessionExpired: () => void;
 };
@@ -99,6 +101,16 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Best effort: a revoked or expired token must not block local sign-out.
       await apiClient.logout(tokens.refresh_token).catch(() => undefined);
     }
+    await tokenStore.clear();
+    await resetLocalData();
+    set({ status: 'signedOut', user: null });
+  },
+
+  async deleteAccount(password: string): Promise<void> {
+    await apiClient.deleteAccount(password).catch((error: unknown) => {
+      throw toAuthError(error);
+    });
+    // The account is gone: drop tokens and every cached task on this device.
     await tokenStore.clear();
     await resetLocalData();
     set({ status: 'signedOut', user: null });

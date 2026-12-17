@@ -236,6 +236,11 @@ export class ApiClient {
     return this.request<AuthUser>('/api/v1/me', { method: 'PATCH', body: input });
   }
 
+  /** Permanently deletes the account, its tasks and sessions (password required). */
+  deleteAccount(password: string): Promise<void> {
+    return this.request<void>('/api/v1/me/delete', { method: 'POST', body: { password } });
+  }
+
   /** Signs out every other session; returns fresh tokens for this device. */
   changePassword(input: PasswordChangeInput): Promise<AuthTokens> {
     return this.request<AuthTokens>('/api/v1/me/password', { method: 'POST', body: input });
