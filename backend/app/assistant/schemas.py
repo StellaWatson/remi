@@ -163,6 +163,51 @@ class TaskActionPayload(BaseModel):
     snooze_minutes: int | None = Field(default=None, ge=1, le=10080)
 
 
+CognitiveLoad = Literal["high", "medium", "low"]
+
+
+class DayPlanBlock(BaseModel):
+    """One proposed time block of a day plan (nothing is saved until confirmed)."""
+
+    task_index: int = Field(..., ge=0, description="Index of the task in ``tasks``")
+    title: str = Field(..., min_length=1, max_length=200)
+    start_at: datetime
+    end_at: datetime
+    phase_label: str = Field(..., max_length=40, description="e.g. 'Peak focus', 'Wind down'")
+    cognitive_load: CognitiveLoad
+    estimated_minutes: int = Field(..., ge=1, le=1440)
+    is_duration_estimated: bool = Field(
+        ..., description="True when Remi guessed the duration (the user did not say it)"
+    )
+    is_time_fixed: bool = Field(
+        default=False, description="True when the user gave this task a time; it is kept"
+    )
+    reason: str = Field(..., max_length=200)
+    category: str | None = Field(default=None, max_length=40)
+    repeat_rule: str | None = Field(default=None, max_length=255)
+
+    @field_validator("start_at", "end_at")
+    @classmethod
+    def validate_bounds(cls, value: datetime) -> datetime:
+        normalized = ensure_aware_utc(value)
+        assert normalized is not None
+        return normalized
+
+    @model_validator(mode="after")
+    def end_after_start(self) -> "DayPlanBlock":
+        if self.end_at <= self.start_at:
+            raise ValueError("Block end must be after start")
+        return self
+
+
+class DayPlan(BaseModel):
+    """An adaptive schedule for the tasks of a ``create_tasks`` result."""
+
+    blocks: list[DayPlanBlock] = Field(..., max_length=MAX_TASKS_PER_UTTERANCE)
+    assumptions: list[str] = Field(default_factory=list, max_length=6)
+    summary_spoken: str = Field(..., max_length=500)
+
+
 class InterpretResponse(BaseModel):
     """Validated interpretation returned to the mobile confirmation card."""
 
@@ -178,6 +223,10 @@ class InterpretResponse(BaseModel):
     organized: bool = Field(
         default=False,
         description="True when ``tasks`` were ordered and timed by energy level on request",
+    )
+    day_plan: DayPlan | None = Field(
+        default=None,
+        description="Proposed schedule for ``tasks`` (intent ``create_tasks``); a preview only",
     )
     event: EventPayload | None = None
     agenda_query: AgendaPayload | None = None

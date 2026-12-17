@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dateparser.search import search_dates
 from dateutil.relativedelta import relativedelta
 
+from app.assistant.categories import subject_category
+from app.assistant.day_plan import build_day_plan, organized_tasks
 from app.assistant.schemas import (
     MAX_TASKS_PER_UTTERANCE,
     AgendaPayload,
@@ -900,141 +902,7 @@ def _split_items(text: str) -> tuple[list[str], bool]:
     return [_TRAILING_JOINERS.sub("", item).strip() for item in items], organize
 
 
-# --- Categories and energy ------------------------------------------------------
-
-# Checked in order: the first match wins ("math homework" is Math, not Study).
-_CATEGORIES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Math", re.compile(
-        r"\b(?:math\w*|maths|algebra|calculus|geometry|statistics|trigonometry|equations?)\b",
-        re.I,
-    )),
-    ("Projects", re.compile(
-        r"\b(?:projects?|ml|machine\s+learning|ai|models?|datasets?|code|coding|"
-        r"program\w*|app|website|thesis|research|prototype)\b",
-        re.I,
-    )),
-    ("Languages", re.compile(
-        r"\b(?:french|russian|english|spanish|german|italian|chinese|japanese|korean|"
-        r"arabic|turkish|uzbek|languages?|vocabulary|grammar|duolingo|speaking)\b",
-        re.I,
-    )),
-    ("Reading", re.compile(r"\b(?:read\w*|books?|novels?|chapters?|articles?)\b", re.I)),
-    ("Study", re.compile(
-        r"\b(?:stud\w*|learn\w*|homework|exams?|tests?|quiz|essays?|lessons?|lectures?|"
-        r"courses?|revis\w*|physics|chemistry|biology|history|assignments?)\b",
-        re.I,
-    )),
-    ("Email & admin", re.compile(
-        r"\b(?:e-?mails?|inbox|calls?|phone|messages?|texts?|reply|respond|pay|bills?|"
-        r"invoices?|forms?|paperwork|admin|slack|chats?)\b",
-        re.I,
-    )),
-    ("Health", re.compile(
-        r"\b(?:gym|workout|work\s+out|exercise|run|running|jog\w*|yoga|walk\w*|"
-        r"doctor|dentist|meditat\w*|swim\w*|stretch\w*)\b",
-        re.I,
-    )),
-    ("Errands", re.compile(
-        r"\b(?:shop\w*|grocer\w*|buy|store|market|mall|errands?|pick\s+up|drop\s+off|"
-        r"post\s+office|bank|pharmacy)\b",
-        re.I,
-    )),
-    ("Home", re.compile(
-        r"\b(?:clean\w*|laundry|wash\w*|cook\w*|dishes|tidy|vacuum\w*|chores?)\b", re.I
-    )),
-)
-_DEFAULT_CATEGORY = "Other"
-
-
-def subject_category(title: str) -> str:
-    """Group a task title into a subject ("Math", "Languages", ... or "Other")."""
-    for name, pattern in _CATEGORIES:
-        if pattern.search(title):
-            return name
-    return _DEFAULT_CATEGORY
-
-
 _subject_category = subject_category
-
-
-# energy -> (order, earliest local start hour, default minutes, note)
-_ENERGY_PLAN = {
-    "deep": (0, 9, 60, "Hard focus work, so it's in your morning peak."),
-    "routine": (1, 10, 30, "Steady practice, after the hardest work."),
-    "light": (2, 13, 30, "Light task for the after-lunch dip."),
-    "active": (3, 15, 60, "Active task for the late afternoon."),
-    "wind_down": (4, 19, 30, "Easy reading to wind down in the evening."),
-}
-_CATEGORY_ENERGY = {
-    "Math": "deep",
-    "Projects": "deep",
-    "Study": "deep",
-    "Languages": "routine",
-    "Other": "routine",
-    "Email & admin": "light",
-    "Health": "active",
-    "Errands": "active",
-    "Home": "active",
-    "Reading": "wind_down",
-}
-_DAY_END_HOUR = 21
-
-
-def _energy_category(title: str) -> str:
-    return _CATEGORY_ENERGY[_subject_category(title)]
-
-
-def _round_up(value: datetime, minutes: int = 30) -> datetime:
-    value = value.replace(second=0, microsecond=0)
-    remainder = value.minute % minutes
-    return value if remainder == 0 else value + timedelta(minutes=minutes - remainder)
-
-
-def _organize_by_energy(
-    tasks: list[TaskPayload], timezone: str, now_utc: datetime
-) -> list[TaskPayload]:
-    """Order tasks by energy need and give untimed ones a slot.
-
-    Common productivity guidance: hard, focused work (math, projects) in the
-    morning peak, steady practice (languages) next, light admin in the
-    after-lunch dip, physical errands in the late afternoon and easy reading
-    in the evening. Tasks the user already gave a time keep it.
-    """
-    tz = ZoneInfo(timezone)
-    local_now = now_utc.astimezone(tz)
-    day = local_now.date()
-    if local_now.hour >= _DAY_END_HOUR - 3:
-        day = day + timedelta(days=1)
-    cursor = datetime(day.year, day.month, day.day, 9, 0, tzinfo=tz)
-    cursor = max(cursor, _round_up(local_now + timedelta(minutes=5)))
-
-    indexed = sorted(
-        enumerate(tasks),
-        key=lambda pair: (_ENERGY_PLAN[_energy_category(pair[1].title)][0], pair[0]),
-    )
-    planned: list[TaskPayload] = []
-    for _, task in indexed:
-        _, start_hour, default_minutes, note = _ENERGY_PLAN[_energy_category(task.title)]
-        minutes = task.duration_minutes or default_minutes
-        if task.due_at is not None:
-            planned.append(task.model_copy(update={"notes": task.notes or note}))
-            continue
-        earliest = cursor.replace(hour=start_hour, minute=0)
-        start = max(cursor, earliest)
-        if start.hour >= _DAY_END_HOUR:
-            next_day = start.date() + timedelta(days=1)
-            start = datetime(next_day.year, next_day.month, next_day.day, 9, 0, tzinfo=tz)
-        cursor = start + timedelta(minutes=minutes)
-        planned.append(
-            task.model_copy(
-                update={
-                    "due_at": start.astimezone(UTC),
-                    "duration_minutes": minutes,
-                    "notes": task.notes or note,
-                }
-            )
-        )
-    return sorted(planned, key=lambda task: task.due_at or datetime.max.replace(tzinfo=UTC))
 
 
 def _parse_task_clause(clause: str, timezone: str, now_utc: datetime) -> TaskPayload | None:
@@ -1067,14 +935,17 @@ def _parse_many(compact: str, request: InterpretRequest) -> InterpretResponse | 
     if len(found) < 2:
         return None
     found = found[:MAX_TASKS_PER_UTTERANCE]
+    # Planned from what the user said, before any guessed durations are filled in.
+    plan = build_day_plan(found, request.timezone, request.now)
     if organize:
-        found = _organize_by_energy(found, request.timezone, request.now)
+        found = organized_tasks(found, plan)
     return InterpretResponse(
         intent="create_tasks",
         confidence=MULTI_CONFIDENCE if len(found) == len(tasks) else VAGUE_CONFIDENCE,
         parser_source="rules",
         tasks=found,
         organized=organize,
+        day_plan=plan,
     )
 
 

@@ -6,6 +6,7 @@ executes an intent; persisting is a separate, user-confirmed API call.
 
 import logging
 
+from app.assistant.day_plan import build_day_plan
 from app.assistant.provider import LLMProvider
 from app.assistant.rules import parse_with_rules
 from app.assistant.schemas import InterpretRequest, InterpretResponse
@@ -32,11 +33,19 @@ def interpret_text(
         alone_result = parse_with_rules(alone)
         confident = alone_result.confidence >= RULES_CONFIDENCE_THRESHOLD
         if alone_result.intent != "unknown" and confident:
-            return alone_result
+            return _with_day_plan(alone_result, alone)
         combined = f"{request.previous_text} {request.text}"
         request = request.model_copy(update={"text": combined, "previous_text": None})
 
-    return _interpret_single(request, provider)
+    return _with_day_plan(_interpret_single(request, provider), request)
+
+
+def _with_day_plan(result: InterpretResponse, request: InterpretRequest) -> InterpretResponse:
+    """Adds a proposed schedule to a multi-task result that has none (LLM answers)."""
+    if result.intent != "create_tasks" or not result.tasks or result.day_plan is not None:
+        return result
+    plan = build_day_plan(result.tasks, request.timezone, request.now)
+    return result.model_copy(update={"day_plan": plan})
 
 
 def _interpret_single(
