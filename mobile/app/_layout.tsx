@@ -21,6 +21,7 @@ import {
   queryClient,
 } from '@/src/query/client';
 import { antTheme, fonts, useTheme } from '@/src/theme';
+import { loadVoices } from '@/src/voice/remiVoice';
 
 void SplashScreen.preventAutoHideAsync();
 configureOnlineManager();
@@ -46,6 +47,11 @@ export default function RootLayout() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    // Find Remi's voices early so the first reply already uses the chosen one.
+    void loadVoices();
+  }, []);
 
   useEffect(() => {
     apiClient.setSessionExpiredHandler(() => {

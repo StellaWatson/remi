@@ -1,5 +1,6 @@
-import { Icon, Toast } from '@ant-design/react-native';
+import { Icon } from '@ant-design/react-native';
 import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,6 +16,7 @@ import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
 import { Remi } from '@/src/components/Remi';
 import { TaskRow } from '@/src/components/TaskRow';
+import { VoicePickerSheet } from '@/src/components/VoicePickerSheet';
 import { Group, ListHeader, NavBar } from '@/src/components/ui/Ant';
 import { Button } from '@/src/components/ui/Button';
 import { Screen } from '@/src/components/ui/Screen';
@@ -22,6 +24,9 @@ import { fonts, radius, spacing, useTheme } from '@/src/theme';
 import { useTaskListActions } from '@/src/tasks/useTaskListActions';
 import { useTasks } from '@/src/tasks/useTasks';
 import { formatHeaderDate, formatTime } from '@/src/utils/dates';
+import { LISTENING_REPLY } from '@/src/voice/replies';
+import { preloadSpeech } from '@/src/voice/remiSpeaker';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 
 export default function TodayScreen() {
   const theme = useTheme();
@@ -40,21 +45,28 @@ export default function TodayScreen() {
     { key: 'upcoming', title: 'Next up', tasks: buckets.upcoming.slice(0, 3), tone: 'default' as const },
   ];
 
-  const readMyDay = () => {
-    Toast.info({ content: 'Read my day arrives with spoken reminders.', duration: 2 });
-  };
+  const [voicePicker, setVoicePicker] = useState(false);
+  const voiceStyle = useVoicePrefs((state) => state.voiceStyle);
+  const naturalVoice = useVoicePrefs((state) => state.naturalVoice);
+
+  useEffect(() => {
+    // Remi says this the moment you tap it, so fetch the natural recording early.
+    preloadSpeech([LISTENING_REPLY]);
+  }, [voiceStyle, naturalVoice]);
 
   return (
     <Screen>
+      <VoicePickerSheet visible={voicePicker} onClose={() => setVoicePicker(false)} />
       <NavBar
         title="Today"
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Read my day aloud"
-            onPress={readMyDay}
+            accessibilityLabel="Choose Remi’s voice"
+            onPress={() => setVoicePicker(true)}
             hitSlop={8}
             style={styles.iconButton}
+            testID="voice-picker-button"
           >
             <Icon name="sound" size={22} color={theme.text} />
           </Pressable>

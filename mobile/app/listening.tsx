@@ -14,10 +14,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DayPlanCard } from '@/src/components/DayPlanCard';
 import { Remi, type RemiPose } from '@/src/components/Remi';
 import { Button } from '@/src/components/ui/Button';
 import { fonts, radius, spacing, useTheme } from '@/src/theme';
+import { useAuthStore } from '@/src/auth/authStore';
+import { deviceTimezone } from '@/src/utils/validation';
 import { useVoiceAssistant, type VoicePhase } from '@/src/voice/useVoiceAssistant';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 import { SageBackground } from '@/src/components/SageBackground';
 
 export { LISTENING_REPLY } from '@/src/voice/replies';
@@ -65,6 +69,9 @@ export default function ListeningScreen() {
   const voice = useVoiceAssistant();
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
+  const timeZone = useAuthStore((state) => state.user?.timezone) ?? deviceTimezone();
+  const muted = useVoicePrefs((state) => state.planReadoutMuted);
+  const setMuted = useVoicePrefs((state) => state.setPlanReadoutMuted);
 
   const close = () => {
     voice.cancel();
@@ -103,13 +110,26 @@ export default function ListeningScreen() {
     });
   };
 
+  const savePlan = async () => {
+    // Nothing is saved before this tap. Afterwards, show the updated list.
+    if (await voice.savePlan()) {
+      router.replace('/');
+    }
+  };
+
+  const toggleMute = () => {
+    if (!muted && voice.speaking) voice.togglePlanReadout(); // stop reading now
+    setMuted(!muted);
+  };
+
   const listening = voice.phase === 'listening';
   const busy = voice.phase === 'thinking' || voice.phase === 'saving';
   const proposals = voice.proposals;
   const many = proposals.length > 1;
   const showCard = proposals.length > 0 && (voice.phase === 'confirm' || voice.phase === 'saving');
+  const showPlan = voice.plan !== null && (voice.phase === 'confirm' || voice.phase === 'saving');
   // Smaller Remi when the card or keyboard needs the room.
-  const k = showCard || typing ? 0.6 : 1;
+  const k = showPlan ? 0.45 : showCard || typing ? 0.6 : 1;
 
   return (
     <KeyboardAvoidingView
@@ -172,6 +192,23 @@ export default function ListeningScreen() {
           <Text style={[styles.transcript, { color: theme.textMuted }]} testID="transcript">
             “{voice.transcript}”
           </Text>
+        ) : null}
+
+        {showPlan && voice.plan ? (
+          <DayPlanCard
+            plan={voice.plan}
+            timeZone={timeZone}
+            saving={voice.phase === 'saving'}
+            speaking={voice.speaking}
+            muted={muted}
+            onAdjust={voice.adjustPlanItem}
+            onMove={voice.movePlanItem}
+            onToggle={voice.togglePlanItem}
+            onReadout={voice.togglePlanReadout}
+            onToggleMute={toggleMute}
+            onCancel={voice.cancel}
+            onSave={() => void savePlan()}
+          />
         ) : null}
 
         {showCard ? (

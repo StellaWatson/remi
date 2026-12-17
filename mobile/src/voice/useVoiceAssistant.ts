@@ -1,4 +1,3 @@
-import * as Speech from 'expo-speech';
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
@@ -16,12 +15,22 @@ import { createTask } from '@/src/tasks/actions';
 import { taskKeys } from '@/src/tasks/keys';
 import { deviceTimezone } from '@/src/utils/validation';
 import {
+  adjustMinutes,
+  moveItem,
+  planToTaskInputs,
+  spokenPlanSummary,
+  toggleSkip,
+  type DayPlanDraft,
+} from '@/src/voice/dayPlan';
+import {
   buildReply,
   isWakeOnly,
   LISTENING_REPLY,
   stripWakePhrase,
   type ProposedTask,
 } from '@/src/voice/replies';
+import { speakAsRemi, stopSpeaking } from '@/src/voice/remiSpeaker';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 
 /**
  * Push-to-talk voice flow for the listening screen:
@@ -40,7 +49,7 @@ export type VoicePhase =
   | 'listening' // microphone on
   | 'thinking' // waiting for /assistant/interpret
   | 'replying' // Remi is speaking its answer
-  | 'confirm' // proposal shown, waiting for Confirm / Edit
+  | 'confirm' // proposal or day plan shown, waiting for Confirm / Save plan
   | 'saving'
   | 'saved'
   | 'error';
@@ -56,6 +65,8 @@ export type VoiceState = {
   speaking: boolean;
   /** Tasks waiting for Confirm (one, or several from one sentence). */
   proposals: ProposedTask[];
+  /** Remi's proposed day plan while the user reviews and tweaks it. */
+  plan: DayPlanDraft | null;
   errorKind: VoiceErrorKind | null;
   /** True while Remi is listening for the answer to its own question. */
   answering: boolean;
@@ -112,9 +123,12 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     bubble: LISTENING_REPLY,
     speaking: false,
     proposals: [],
+    plan: null,
     errorKind: null,
     answering: false,
   });
+  // What the plan was made from, kept for the saved tasks.
+  const planSource = useRef<{ utterance: string; confidence: number } | null>(null);
   const phaseRef = useRef<VoicePhase>('idle');
   const mounted = useRef(true);
   // One listening session: finished segments + the words still being spoken.
@@ -139,22 +153,22 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     (text: string) =>
       new Promise<void>((resolve) => {
         let done = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
         const finish = () => {
           if (done) return;
           done = true;
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
           update({ speaking: false });
           resolve();
         };
-        // Some engines never fire onDone (for example, no voices installed).
-        const timer = setTimeout(finish, Math.max(2500, text.length * 90));
         update({ speaking: true });
-        Speech.stop();
-        Speech.speak(text, {
-          language: LANGUAGE,
+        speakAsRemi(text, {
+          // Some engines never report the end (for example, no voices installed),
+          // so cap the wait once audio has started; downloads have their own timeout.
+          onStart: () => {
+            timer = setTimeout(finish, Math.max(4000, text.length * 110));
+          },
           onDone: finish,
-          onStopped: finish,
-          onError: finish,
         });
       }),
     [update],
@@ -200,10 +214,10 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
   }, [armSilenceTimer, clearTimers, update]);
 
   const listen = useCallback(async () => {
-    Speech.stop();
+    stopSpeaking();
     ExpoSpeechRecognitionModule.abort();
     // A pending question (followUp) survives: tapping Remi is a way to answer it.
-    update({ proposals: [], errorKind: null, transcript: '' });
+    update({ proposals: [], plan: null, errorKind: null, transcript: '' });
 
     if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
       const bubble = 'Speech recognition isn’t available here. Try Chrome, or type instead.';
@@ -254,10 +268,23 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
         const utterance = previous ? `${previous} ${request}` : request;
         const reply = buildReply(interpretation, utterance, { tasks, timeZone });
         followUp.current = reply.expectsAnswer ? utterance.slice(-MAX_CONTEXT) : null;
+        if (reply.plan) {
+          planSource.current = { utterance, confidence: interpretation.confidence };
+          update({
+            phase: 'confirm',
+            bubble: 'Here’s your plan. Tweak it, then save.',
+            proposals: [],
+            plan: reply.plan,
+          });
+          // The card stays usable while Remi reads; muted users only see it.
+          if (!useVoicePrefs.getState().planReadoutMuted) await say(reply.say);
+          return;
+        }
         update({
           phase: reply.proposals.length > 0 ? 'confirm' : 'replying',
           bubble: reply.say,
           proposals: reply.proposals,
+          plan: null,
         });
         await say(reply.say);
         if (phaseRef.current === 'replying') {
@@ -349,14 +376,15 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     handled.current = true;
     followUp.current = null;
     clearTimers();
-    Speech.stop();
+    stopSpeaking();
     ExpoSpeechRecognitionModule.abort();
-    update({ phase: 'idle', proposals: [], speaking: false, answering: false });
+    planSource.current = null;
+    update({ phase: 'idle', proposals: [], plan: null, speaking: false, answering: false });
   }, [clearTimers, update]);
 
   const submitText = useCallback(
     (text: string) => {
-      Speech.stop();
+      stopSpeaking();
       handled.current = true;
       clearTimers();
       ExpoSpeechRecognitionModule.abort();
@@ -398,6 +426,78 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     [state.proposals, update],
   );
 
+  /** Applies one edit to the plan; Remi stops reading the now-outdated summary. */
+  const editPlan = useCallback(
+    (change: (plan: DayPlanDraft) => DayPlanDraft) => {
+      if (!state.plan || phaseRef.current !== 'confirm') return;
+      stopSpeaking();
+      update({ plan: change(state.plan) });
+    },
+    [state.plan, update],
+  );
+
+  const adjustPlanItem = useCallback(
+    (key: string, delta: number) => editPlan((plan) => adjustMinutes(plan, key, delta)),
+    [editPlan],
+  );
+  const movePlanItem = useCallback(
+    (key: string, direction: -1 | 1) => editPlan((plan) => moveItem(plan, key, direction)),
+    [editPlan],
+  );
+  const togglePlanItem = useCallback(
+    (key: string) => editPlan((plan) => toggleSkip(plan, key)),
+    [editPlan],
+  );
+
+  /** Read the plan aloud, or stop reading if Remi is speaking. */
+  const togglePlanReadout = useCallback(() => {
+    if (state.speaking) {
+      stopSpeaking();
+      update({ speaking: false });
+      return;
+    }
+    if (state.plan) void say(spokenPlanSummary(state.plan, timeZone));
+  }, [say, state.plan, state.speaking, timeZone, update]);
+
+  /**
+   * Saves every included block as a task (online via the API, offline into
+   * the sync queue). Returns true when everything was saved.
+   */
+  const savePlan = useCallback(async (): Promise<boolean> => {
+    const plan = state.plan;
+    if (!plan || phaseRef.current !== 'confirm') return false;
+    const source = planSource.current ?? { utterance: '', confidence: 1 };
+    const inputs = planToTaskInputs(plan, source.utterance, source.confidence);
+    if (inputs.length === 0) {
+      update({ bubble: 'Your plan is empty. Add a task back, or cancel.' });
+      return false;
+    }
+    stopSpeaking();
+    update({ phase: 'saving' });
+    const included = plan.items.filter((item) => !item.skipped);
+    for (let index = 0; index < inputs.length; index += 1) {
+      try {
+        await createTask(inputs[index]);
+      } catch (error) {
+        // Keep what wasn't saved on the card so the user can retry.
+        const saved = new Set(included.slice(0, index).map((item) => item.key));
+        const bubble = error instanceof ApiError ? error.detail : 'I couldn’t save the plan. Try again.';
+        update({
+          phase: 'confirm',
+          bubble,
+          plan: { ...plan, items: plan.items.filter((item) => !saved.has(item.key)) },
+        });
+        return false;
+      }
+    }
+    followUp.current = null;
+    planSource.current = null;
+    const done = inputs.length === 1 ? 'Saved! I’ll remind you.' : `Saved your plan: ${inputs.length} tasks.`;
+    update({ phase: 'saved', plan: null, bubble: done });
+    if (!useVoicePrefs.getState().planReadoutMuted) await say(done);
+    return true;
+  }, [say, state.plan, update]);
+
   useEffect(() => {
     mounted.current = true;
     if (autoStart) {
@@ -407,12 +507,25 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       mounted.current = false;
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
       if (maxTimer.current) clearTimeout(maxTimer.current);
-      Speech.stop();
+      stopSpeaking();
       ExpoSpeechRecognitionModule.abort();
     };
     // Start once when the screen opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { ...state, listen, stopListening, cancel, confirm, removeProposal, submitText };
+  return {
+    ...state,
+    listen,
+    stopListening,
+    cancel,
+    confirm,
+    removeProposal,
+    submitText,
+    adjustPlanItem,
+    movePlanItem,
+    togglePlanItem,
+    togglePlanReadout,
+    savePlan,
+  };
 }

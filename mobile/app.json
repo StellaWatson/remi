@@ -51,7 +51,8 @@
           "microphonePermission": "Remi uses the microphone only while you are talking to it.",
           "speechRecognitionPermission": "Remi turns what you say into reminders."
         }
-      ]
+      ],
+      "expo-audio"
     ]
   }
 }

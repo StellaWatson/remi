@@ -100,6 +100,38 @@ export interface AssistantTaskPayload {
   category?: string | null;
 }
 
+export type CognitiveLoad = 'high' | 'medium' | 'low';
+
+/** One proposed time block of a day plan. A preview: nothing is saved until confirmed. */
+export interface DayPlanBlock {
+  /** Index of the matching task in `AssistantInterpretation.tasks`. */
+  task_index: number;
+  title: string;
+  /** UTC ISO timestamps. */
+  start_at: string;
+  end_at: string;
+  /** "Peak focus", "Steady work", "Light tasks", "Get moving", "Wind down". */
+  phase_label: string;
+  cognitive_load: CognitiveLoad;
+  estimated_minutes: number;
+  /** True when Remi guessed the duration (the user did not say it). */
+  is_duration_estimated: boolean;
+  /** True when the user gave this task a time; Remi keeps it. */
+  is_time_fixed?: boolean;
+  /** Short rationale for the slot. */
+  reason: string;
+  category?: string | null;
+  repeat_rule?: string | null;
+}
+
+export interface DayPlanResult {
+  blocks: DayPlanBlock[];
+  /** "You're starting at 1:30 PM, so the hardest work goes first." */
+  assumptions: string[];
+  /** Short summary for text-to-speech. */
+  summary_spoken: string;
+}
+
 export interface AssistantInterpretation {
   intent: AssistantIntentName;
   confidence: number;
@@ -109,6 +141,8 @@ export interface AssistantInterpretation {
   tasks?: AssistantTaskPayload[] | null;
   /** True when Remi ordered and timed `tasks` by energy level on request. */
   organized?: boolean;
+  /** Proposed adaptive schedule for `tasks` (intent `create_tasks`). */
+  day_plan?: DayPlanResult | null;
   event: {
     title: string;
     start: string;

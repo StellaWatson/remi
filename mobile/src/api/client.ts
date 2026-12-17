@@ -97,7 +97,7 @@ export class ApiClient {
 
   private async send<T>(
     path: string,
-    init: Omit<RequestInit, 'body'> & { body?: unknown },
+    init: Omit<RequestInit, 'body'> & { body?: unknown; binary?: boolean },
     accessToken?: string,
   ): Promise<T> {
     const controller = new AbortController();
@@ -109,7 +109,7 @@ export class ApiClient {
         method: init.method ?? 'GET',
         signal: controller.signal,
         headers: {
-          Accept: 'application/json',
+          Accept: init.binary ? '*/*' : 'application/json',
           ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
@@ -118,6 +118,9 @@ export class ApiClient {
 
       if (response.status === 204) {
         return undefined as T;
+      }
+      if (init.binary && response.ok) {
+        return (await response.arrayBuffer()) as T;
       }
 
       const text = await response.text();
@@ -175,7 +178,7 @@ export class ApiClient {
 
   async request<T>(
     path: string,
-    init: Omit<RequestInit, 'body'> & { body?: unknown; auth?: boolean } = {},
+    init: Omit<RequestInit, 'body'> & { body?: unknown; auth?: boolean; binary?: boolean } = {},
   ): Promise<T> {
     const { auth = true, ...requestInit } = init;
     const tokens = this.tokenStore.getTokens();
@@ -259,6 +262,17 @@ export class ApiClient {
         now: now.toISOString(),
         ...(previousText ? { previous_text: previousText } : {}),
       },
+    });
+  }
+
+  // --- Speech ---------------------------------------------------------------
+
+  /** Remi's reply as natural speech (WAV bytes). 503 means "use the phone's voice". */
+  speech(text: string, voice: string): Promise<ArrayBuffer> {
+    return this.request<ArrayBuffer>('/api/v1/speech', {
+      method: 'POST',
+      body: { text, voice },
+      binary: true,
     });
   }
 

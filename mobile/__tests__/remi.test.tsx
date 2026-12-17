@@ -6,6 +6,7 @@ import { apiClient } from '@/src/api';
 import { Remi, type RemiPose } from '@/src/components/Remi';
 import { createTask } from '@/src/tasks/actions';
 import { NO_SPEECH_MS, SILENCE_MS } from '@/src/voice/useVoiceAssistant';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 
@@ -243,6 +244,151 @@ describe('Talking to Remi', () => {
       'Go shopping',
     ]);
     await waitFor(() => expect(screen.getByText('Saved all 2! I’ll remind you.')).toBeTruthy());
+  });
+
+  const planBlock = (
+    title: string,
+    start: string,
+    end: string,
+    minutes: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    task_index: 0,
+    title,
+    start_at: start,
+    end_at: end,
+    phase_label: 'Peak focus',
+    cognitive_load: 'high',
+    estimated_minutes: minutes,
+    is_duration_estimated: false,
+    reason: 'Hard focus work, so it’s in your morning peak.',
+    category: null,
+    ...extra,
+  });
+  const DAY_PLAN_REPLY = {
+    intent: 'create_tasks',
+    confidence: 0.85,
+    parser_source: 'rules',
+    task: null,
+    tasks: [],
+    day_plan: {
+      blocks: [
+        planBlock('finish my ML project', '2030-01-02T09:00:00Z', '2030-01-02T10:00:00Z', 60, {
+          task_index: 1,
+          is_duration_estimated: true,
+          category: 'Projects',
+        }),
+        planBlock('do my math hw', '2030-01-02T10:00:00Z', '2030-01-02T11:00:00Z', 60, {
+          task_index: 2,
+          category: 'Math',
+        }),
+        planBlock('read my book', '2030-01-02T19:00:00Z', '2030-01-02T19:30:00Z', 30, {
+          task_index: 0,
+          phase_label: 'Wind down',
+          cognitive_load: 'low',
+          is_duration_estimated: true,
+          reason: 'Easy reading to wind down in the evening.',
+        }),
+      ],
+      assumptions: ['I guessed how long 2 tasks take. Adjust them if needed.'],
+      summary_spoken: 'I planned 3 tasks from 9:00 AM to 7:30 PM. Should I save the plan?',
+    },
+    event: null,
+    agenda_query: null,
+    task_action: null,
+    clarifying_question: null,
+  };
+
+  describe('day plan preview', () => {
+    beforeEach(() => {
+      useVoicePrefs.setState({ planReadoutMuted: false });
+      interpret.mockResolvedValue(DAY_PLAN_REPLY);
+    });
+
+    async function openPlan() {
+      await render(<ListeningScreen />);
+      await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+      await say('i have to read my book, finish my ML project and do my math hw');
+      await waitFor(() => expect(screen.getByTestId('day-plan-card')).toBeTruthy());
+    }
+
+    const starts = () => screen.getAllByTestId('plan-start').map((node) => node.props.children);
+
+    it('shows the plan grouped by phase, reads the summary, and saves nothing yet', async () => {
+      await openPlan();
+      expect(screen.getAllByTestId('plan-title').map((node) => node.props.children)).toEqual([
+        'Finish my ML project',
+        'Do my math hw',
+        'Read my book',
+      ]);
+      expect(starts()).toEqual(['9:00 AM', '10:00 AM', '7:00 PM']);
+      expect(screen.getAllByTestId('plan-phase').map((node) => node.props.children)).toEqual([
+        'Peak focus',
+        'Wind down',
+      ]);
+      expect(screen.getAllByTestId('plan-estimated')).toHaveLength(2);
+      expect(screen.getByText('I guessed how long 2 tasks take. Adjust them if needed.')).toBeTruthy();
+      expect(speak).toHaveBeenLastCalledWith(DAY_PLAN_REPLY.day_plan.summary_spoken, expect.any(Object));
+      expect(createTask).not.toHaveBeenCalled();
+      // The mic stays off while the user reviews the plan.
+      expect(recognition.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the user tweak durations, order and items, then saves the edited plan', async () => {
+      await openPlan();
+      await fireEvent.press(screen.getAllByTestId('plan-longer')[0]); // ML project 60 -> 75 min
+      expect(starts()).toEqual(['9:00 AM', '10:15 AM', '7:00 PM']);
+      expect(screen.getAllByTestId('plan-estimated')).toHaveLength(1);
+
+      await fireEvent.press(screen.getAllByTestId('plan-up')[2]); // book before math
+      expect(screen.getAllByTestId('plan-title').map((node) => node.props.children)).toEqual([
+        'Finish my ML project',
+        'Read my book',
+        'Do my math hw',
+      ]);
+
+      await fireEvent.press(screen.getAllByTestId('plan-skip')[0]); // drop the ML project
+      expect(screen.getByTestId('plan-summary').props.children).toContain('2 tasks');
+      expect(createTask).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByText('Save plan (2)'));
+      await waitFor(() => expect(createTask).toHaveBeenCalledTimes(2));
+      const saved = (createTask as jest.Mock).mock.calls.map(([input]) => [input.title, input.due_at]);
+      expect(saved).toEqual([
+        ['Read my book', '2030-01-02T10:00:00.000Z'],
+        ['Do my math hw', '2030-01-02T19:00:00.000Z'],
+      ]);
+      await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/'));
+    });
+
+    it('stays quiet when plan readout is muted, but can still read on demand', async () => {
+      useVoicePrefs.setState({ planReadoutMuted: true });
+      await openPlan();
+      const summary = DAY_PLAN_REPLY.day_plan.summary_spoken;
+      expect(speak).not.toHaveBeenCalledWith(summary, expect.any(Object));
+      await fireEvent.press(screen.getByTestId('plan-readout'));
+      expect(speak).toHaveBeenLastCalledWith(summary, expect.any(Object));
+      await fireEvent.press(screen.getByTestId('plan-mute'));
+      expect(useVoicePrefs.getState().planReadoutMuted).toBe(false);
+    });
+
+    it('keeps unsaved blocks on the card when a save fails', async () => {
+      (createTask as jest.Mock)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('boom'));
+      await openPlan();
+      await fireEvent.press(screen.getByText('Save plan (3)'));
+      await waitFor(() => expect(screen.getByText('I couldn’t save the plan. Try again.')).toBeTruthy());
+      expect(screen.getAllByTestId('plan-block')).toHaveLength(2);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    it('Cancel throws the plan away without saving', async () => {
+      await openPlan();
+      await fireEvent.press(screen.getByText('Cancel'));
+      expect(screen.queryByTestId('day-plan-card')).toBeNull();
+      expect(createTask).not.toHaveBeenCalled();
+    });
   });
 
   it('waits through a short pause instead of cutting you off (Android/web segments)', async () => {

@@ -1,0 +1,196 @@
+/**
+ * Plays everything Remi says.
+ *
+ * 1. Natural voice (default): the backend turns the text into speech with
+ *    Gemini; the WAV is cached (memory + a file on device) so repeated phrases
+ *    play instantly, and played with expo-audio.
+ * 2. Fallback: the phone's own text-to-speech (expo-speech), used when the
+ *    natural voice is off, offline, slow (> NATURAL_TIMEOUT_MS) or failing.
+ *
+ * Only one utterance plays at a time; `stopSpeaking` stops both kinds and
+ * cancels any download still in flight.
+ */
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
+import * as Speech from 'expo-speech';
+import { File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+
+import { apiClient } from '@/src/api';
+import { ApiError } from '@/src/api/client';
+import { speechOptionsFor, type VoiceStyle } from '@/src/voice/remiVoice';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
+
+const LANGUAGE = 'en-US';
+/** Waiting longer than this for the natural voice feels broken; use the phone's. */
+export const NATURAL_TIMEOUT_MS = 8000;
+/** After the server says the natural voice is off/failing, don't ask again for a while. */
+const BACKOFF_MS = 5 * 60_000;
+
+export type SpeakCallbacks = {
+  /** Audio actually started (after any download). */
+  onStart?: () => void;
+  /** Finished, stopped or failed: always called exactly once. */
+  onDone?: () => void;
+};
+
+type Playing = { player: AudioPlayer | null; finish: () => void };
+
+let sequence = 0;
+let playing: Playing | null = null;
+let naturalPausedUntil = 0;
+let audioModeSet = false;
+const memoryCache = new Map<string, string>();
+
+function cacheKey(text: string, style: VoiceStyle): string {
+  return `${style}|${text}`;
+}
+
+/** Short stable file name for a phrase (djb2 hash + length). */
+function fileNameFor(key: string): string {
+  let hash = 5381;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
+  }
+  return `remi-voice-${(hash >>> 0).toString(16)}-${key.length}.wav`;
+}
+
+async function audioUriFor(text: string, style: VoiceStyle): Promise<string> {
+  const key = cacheKey(text, style);
+  const cached = memoryCache.get(key);
+  if (cached) return cached;
+
+  if (Platform.OS === 'web') {
+    const bytes = await apiClient.speech(text, style);
+    const uri = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    memoryCache.set(key, uri);
+    return uri;
+  }
+
+  // Native: keep the recording in the cache directory across app launches.
+  const file = new File(Paths.cache, fileNameFor(key));
+  if (!file.exists) {
+    const bytes = await apiClient.speech(text, style);
+    file.write(new Uint8Array(bytes));
+  }
+  memoryCache.set(key, file.uri);
+  return file.uri;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function speakWithDevice(text: string, style: VoiceStyle, finish: () => void, onStart?: () => void) {
+  playing = { player: null, finish };
+  onStart?.();
+  Speech.speak(text, {
+    language: LANGUAGE,
+    ...speechOptionsFor(style),
+    onDone: finish,
+    onStopped: finish,
+    onError: finish,
+  });
+}
+
+function playFile(uri: string, finish: () => void, onStart?: () => void) {
+  const player = createAudioPlayer(uri);
+  playing = { player, finish };
+  player.addListener('playbackStatusUpdate', (status) => {
+    if (status.didJustFinish) finish();
+  });
+  onStart?.();
+  player.play();
+}
+
+/** Stops whatever Remi is saying (and cancels a pending download). */
+export function stopSpeaking(): void {
+  sequence += 1;
+  const current = playing;
+  playing = null;
+  Speech.stop();
+  if (current) {
+    try {
+      current.player?.pause();
+    } catch {
+      // Already released.
+    }
+    current.finish();
+  }
+}
+
+/** Says `text` in Remi's chosen voice (or `style`, for previews). */
+export function speakAsRemi(text: string, callbacks: SpeakCallbacks = {}, style?: VoiceStyle): void {
+  stopSpeaking();
+  const id = sequence;
+  const prefs = useVoicePrefs.getState();
+  const voice = style ?? prefs.voiceStyle;
+
+  let done = false;
+  let player: AudioPlayer | null = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (playing?.finish === finish) playing = null;
+    try {
+      player?.remove();
+    } catch {
+      // Already released.
+    }
+    callbacks.onDone?.();
+  };
+
+  const useNatural = prefs.naturalVoice && Date.now() >= naturalPausedUntil && typeof apiClient.speech === 'function';
+  if (!useNatural) {
+    speakWithDevice(text, voice, finish, callbacks.onStart);
+    return;
+  }
+
+  // Until the audio arrives, Stop must still be able to cancel this utterance.
+  playing = { player: null, finish };
+  if (!audioModeSet && Platform.OS !== 'web') {
+    audioModeSet = true;
+    void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
+  }
+  void withTimeout(audioUriFor(text, voice), NATURAL_TIMEOUT_MS)
+    .then((uri) => {
+      if (id !== sequence || done) return; // stopped or replaced meanwhile
+      playFile(uri, finish, callbacks.onStart);
+      player = playing?.player ?? null;
+    })
+    .catch((error: unknown) => {
+      if (id !== sequence || done) return;
+      if (error instanceof ApiError && error.status === 503) {
+        naturalPausedUntil = Date.now() + BACKOFF_MS;
+      }
+      speakWithDevice(text, voice, finish, callbacks.onStart);
+    });
+}
+
+/** Fetches phrases ahead of time so they play instantly (e.g. "Remi is listening"). */
+export function preloadSpeech(texts: string[]): void {
+  const prefs = useVoicePrefs.getState();
+  if (!prefs.naturalVoice || Date.now() < naturalPausedUntil || typeof apiClient.speech !== 'function') return;
+  for (const text of texts) {
+    void audioUriFor(text, prefs.voiceStyle).catch(() => undefined);
+  }
+}
+
+/** For tests: forget cached recordings and back-off state. */
+export function resetSpeakerForTests(): void {
+  memoryCache.clear();
+  naturalPausedUntil = 0;
+  playing = null;
+  sequence = 0;
+}

@@ -9,6 +9,10 @@ import type {
   TaskCreateInput,
 } from '@/src/api/types';
 import { dayKey, formatDay, formatTime, shiftDayKey } from '@/src/utils/dates';
+import { fromDayPlan, type DayPlanDraft } from '@/src/voice/dayPlan';
+import { formatDuration } from '@/src/voice/formatDuration';
+
+export { formatDuration };
 
 /** The short line Remi says (and shows) when it starts listening. */
 export const LISTENING_REPLY = 'Remi is listening';
@@ -65,18 +69,12 @@ export type RemiReply = {
    * answer together with the previous utterance.
    */
   expectsAnswer: boolean;
+  /**
+   * Remi's proposed schedule for several tasks, shown for review instead of
+   * `proposals`. Nothing is saved until the user taps "Save plan".
+   */
+  plan?: DayPlanDraft;
 };
-
-/** "30 min", "1 hour", "1 hour 30 min" */
-export function formatDuration(minutes: number | null | undefined): string | null {
-  if (!minutes || minutes <= 0) return null;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  const parts = [];
-  if (hours) parts.push(hours === 1 ? '1 hour' : `${hours} hours`);
-  if (rest) parts.push(`${rest} min`);
-  return parts.join(' ');
-}
 
 function toProposal(
   task: AssistantTaskPayload,
@@ -195,6 +193,10 @@ export function buildReply(
       };
     }
     case 'create_tasks': {
+      const dayPlan = interpretation.day_plan;
+      if (dayPlan && dayPlan.blocks.length > 0) {
+        return { say: dayPlan.summary_spoken, proposals: [], expectsAnswer: false, plan: fromDayPlan(dayPlan) };
+      }
       const reply = manyTasksReply(interpretation, utterance, timeZone, now);
       if (reply) return reply;
       break;
