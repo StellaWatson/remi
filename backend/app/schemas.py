@@ -237,3 +237,39 @@ class TaskOut(BaseModel):
     completed_at_utc: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+# --- Wardrobe ---------------------------------------------------------------------
+
+
+class WardrobeItemOut(BaseModel):
+    """One catalog item; price is null for earned items."""
+
+    id: str
+    slot: str
+    tier: str
+    price_uzs: int | None
+    level: int
+
+
+class OutfitBody(BaseModel):
+    """One item id per slot; null means Remi wears nothing there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    head: str | None = None
+    face: str | None = None
+    neck: str | None = None
+
+
+class WardrobeOut(BaseModel):
+    """Everything the wardrobe screen needs.
+
+    `outfit` is the user's saved pick, or null when Remi wears the level look.
+    """
+
+    level: int
+    carrots: int
+    owned: list[str]
+    outfit: OutfitBody | None
+    items: list[WardrobeItemOut]
