@@ -49,6 +49,9 @@ jest.mock('expo-speech-recognition', () => ({
   },
 }));
 jest.mock('@/src/api', () => ({ apiClient: { interpret: jest.fn() } }));
+jest.mock('@/src/wardrobe/useRemiOutfit', () => ({
+  useRemiOutfit: () => ({ level: 1, outfit: {}, owned: new Set() }),
+}));
 jest.mock('@/src/tasks/actions', () => ({ createTask: jest.fn(async () => undefined) }));
 jest.mock('@/src/auth/authStore', () => ({
   useAuthStore: (select: (state: unknown) => unknown) =>

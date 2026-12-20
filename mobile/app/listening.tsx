@@ -23,6 +23,7 @@ import { deviceTimezone } from '@/src/utils/validation';
 import { useVoiceAssistant, type VoicePhase } from '@/src/voice/useVoiceAssistant';
 import { useVoicePrefs } from '@/src/voice/voicePrefs';
 import { SageBackground } from '@/src/components/SageBackground';
+import { useRemiOutfit } from '@/src/wardrobe/useRemiOutfit';
 
 export { LISTENING_REPLY } from '@/src/voice/replies';
 
@@ -67,6 +68,7 @@ export default function ListeningScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const voice = useVoiceAssistant();
+  const { outfit } = useRemiOutfit();
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const timeZone = useAuthStore((state) => state.user?.timezone) ?? deviceTimezone();
@@ -185,7 +187,7 @@ export default function ListeningScreen() {
               listening && styles.ringInnerActive,
             ]}
           />
-          <Remi pose={poseFor(voice.phase, voice.speaking)} size={Math.round(190 * k)} />
+          <Remi pose={poseFor(voice.phase, voice.speaking)} size={Math.round(190 * k)} outfit={outfit} />
         </View>
 
         {voice.transcript ? (

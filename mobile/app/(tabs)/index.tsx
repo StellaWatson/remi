@@ -1,4 +1,5 @@
 import { Icon } from '@ant-design/react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 
 import { EmptyState } from '@/src/components/EmptyState';
+import { LanguageMenu } from '@/src/components/LanguageMenu';
 import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
 import { Remi } from '@/src/components/Remi';
@@ -24,25 +26,30 @@ import { fonts, radius, spacing, useTheme } from '@/src/theme';
 import { useTaskListActions } from '@/src/tasks/useTaskListActions';
 import { useTasks } from '@/src/tasks/useTasks';
 import { formatHeaderDate, formatTime } from '@/src/utils/dates';
+import { fmt, plural, useLanguage, useStrings } from '@/src/i18n';
 import { LISTENING_REPLY } from '@/src/voice/replies';
 import { preloadSpeech } from '@/src/voice/remiSpeaker';
 import { useVoicePrefs } from '@/src/voice/voicePrefs';
+import { useRemiOutfit } from '@/src/wardrobe/useRemiOutfit';
 
 export default function TodayScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { tasks, buckets, isLoading, isRefreshing, error, refetch, now, timezone } = useTasks();
   const { toggle, open, actionError } = useTaskListActions();
+  const { outfit } = useRemiOutfit();
+  const s = useStrings();
+  const language = useLanguage((state) => state.language);
 
   const dueToday = buckets.overdue.length + buckets.today.length + buckets.anytime.length;
   const isEmpty = dueToday === 0 && buckets.upcoming.length === 0;
   const firstUp = buckets.today.find((task) => task.due_at_utc);
 
   const sections = [
-    { key: 'overdue', title: `Overdue · ${buckets.overdue.length}`, tasks: buckets.overdue, tone: 'danger' as const },
-    { key: 'today', title: `Today · ${formatHeaderDate(now, timezone)}`, tasks: buckets.today, tone: 'default' as const },
-    { key: 'anytime', title: 'Anytime', tasks: buckets.anytime, tone: 'default' as const },
-    { key: 'upcoming', title: 'Next up', tasks: buckets.upcoming.slice(0, 3), tone: 'default' as const },
+    { key: 'overdue', title: fmt(s.today.overdueHeader, { count: buckets.overdue.length }), tasks: buckets.overdue, tone: 'danger' as const },
+    { key: 'today', title: fmt(s.today.todayHeader, { date: formatHeaderDate(now, timezone) }), tasks: buckets.today, tone: 'default' as const },
+    { key: 'anytime', title: s.today.anytime, tasks: buckets.anytime, tone: 'default' as const },
+    { key: 'upcoming', title: s.today.nextUp, tasks: buckets.upcoming.slice(0, 3), tone: 'default' as const },
   ];
 
   const [voicePicker, setVoicePicker] = useState(false);
@@ -58,11 +65,12 @@ export default function TodayScreen() {
     <Screen>
       <VoicePickerSheet visible={voicePicker} onClose={() => setVoicePicker(false)} />
       <NavBar
-        title="Today"
+        title={s.today.title}
+        left={<LanguageMenu />}
         right={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Choose Remi’s voice"
+            accessibilityLabel={s.today.voiceButton}
             onPress={() => setVoicePicker(true)}
             hitSlop={8}
             style={styles.iconButton}
@@ -94,30 +102,41 @@ export default function TodayScreen() {
           <ActivityIndicator color={theme.primaryText} style={styles.loader} />
         ) : error && tasks.length === 0 ? (
           <EmptyState
-            title="Couldn’t load your tasks"
+            title={s.today.loadError}
             message={error.message}
             pose="sleeping"
-            action={<Button title="Try again" variant="secondary" size="small" fullWidth={false} onPress={() => void refetch()} />}
+            action={<Button title={s.common.tryAgain} variant="secondary" size="small" fullWidth={false} onPress={() => void refetch()} />}
           />
         ) : isEmpty ? (
           <EmptyState
-            title="All clear"
-            message="Nothing due today. Tap Remi below, or the + button to type one."
+            title={s.today.allClearTitle}
+            message={s.today.allClearBody}
           />
         ) : (
           <>
             <View style={[styles.greeting, { backgroundColor: theme.surface }]}>
-              <View style={styles.greetingRemi}>
-                <Remi pose="hello" size={72} accessibilityLabel={null} />
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={s.today.wardrobe}
+                accessibilityHint={s.today.wardrobeHint}
+                hitSlop={8}
+                onPress={() => router.push('/wardrobe')}
+                style={({ pressed }) => [styles.greetingRemi, { opacity: pressed ? 0.8 : 1 }]}
+                testID="today-remi-wardrobe"
+              >
+                <Remi pose="hello" size={72} outfit={outfit} accessibilityLabel={null} />
+                <View style={[styles.wardrobeBadge, { backgroundColor: theme.surfaceElevated, borderColor: theme.primaryBorder }]}>
+                  <Ionicons name="shirt-outline" size={13} color={theme.primaryText} />
+                </View>
+              </Pressable>
               <View style={styles.greetingText}>
                 <Text style={[styles.greetingTitle, { color: theme.text }]}>
-                  {dueToday === 0 ? 'Nothing due today' : `${dueToday} thing${dueToday === 1 ? '' : 's'} today`}
+                  {dueToday === 0 ? s.today.nothingDue : plural(s.today.thingsToday, dueToday, {}, language)}
                 </Text>
                 <Text style={[styles.greetingBody, { color: theme.textMuted }]}>
                   {firstUp?.due_at_utc
-                    ? `First up: ${firstUp.title} at ${formatTime(firstUp.due_at_utc, timezone)}.`
-                    : 'Tap Remi below to add a reminder by voice.'}
+                    ? fmt(s.today.firstUp, { title: firstUp.title, time: formatTime(firstUp.due_at_utc, timezone) })
+                    : s.today.tapRemi}
                 </Text>
               </View>
             </View>
@@ -147,7 +166,7 @@ export default function TodayScreen() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Add reminder by typing"
+        accessibilityLabel={s.today.addByTyping}
         onPress={() => router.push('/task/new')}
         style={({ pressed }) => [styles.fab, { backgroundColor: theme.primary, opacity: pressed ? 0.85 : 1 }]}
         testID="add-task"
@@ -195,6 +214,17 @@ const styles = StyleSheet.create({
   greetingRemi: {
     alignSelf: 'flex-end',
     marginBottom: -8,
+  },
+  wardrobeBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   greetingText: {
     flex: 1,

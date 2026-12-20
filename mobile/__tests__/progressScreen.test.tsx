@@ -6,6 +6,9 @@ import type { Task } from '@/src/api/types';
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/src/components/LiquidTabBar', () => ({ TAB_BAR_HEIGHT: 112 }));
+jest.mock('@/src/wardrobe/useRemiOutfit', () => ({
+  useRemiOutfit: () => ({ level: 1, outfit: { head: 'sprout' }, owned: new Set() }),
+}));
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaView: View };

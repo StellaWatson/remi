@@ -16,6 +16,7 @@ import {
 } from '@/src/progress/progress';
 import { fonts, radius, sage, spacing, useTheme } from '@/src/theme';
 import { useTasks } from '@/src/tasks/useTasks';
+import { useRemiOutfit } from '@/src/wardrobe/useRemiOutfit';
 
 const PERIODS: { id: Period; label: string }[] = [
   { id: 'day', label: 'Day' },
@@ -75,6 +76,7 @@ export default function ProgressScreen() {
   );
 
   const { current, next, fraction, total } = garden.level;
+  const { outfit } = useRemiOutfit();
   const pose: RemiPose = garden.sleepy ? 'sleeping' : current.level === 1 ? 'hello' : 'empty';
   const maxBar = Math.max(1, ...stats.bars.map((bar) => Math.max(bar.planned, bar.done)));
   const maxCategory = Math.max(1, ...stats.categories.map((category) => category.count));
@@ -153,7 +155,7 @@ export default function ProgressScreen() {
         >
           <View style={styles.ground} />
           <View style={styles.levelRemi}>
-            <Remi pose={pose} level={current.level} size={104} accessibilityLabel={null} />
+            <Remi pose={pose} outfit={outfit} size={104} accessibilityLabel={null} />
           </View>
           <View style={styles.levelText}>
             <Text style={[styles.levelEyebrow, { color: theme.textMuted }]}>
@@ -188,6 +190,21 @@ export default function ProgressScreen() {
               +{stats.carrots} {stats.carrots === 1 ? 'carrot' : 'carrots'} {word}
             </Text>
           </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Remi’s wardrobe. Try on outfits for Remi."
+          onPress={() => router.push('/wardrobe')}
+          style={({ pressed }) => [styles.wardrobeRow, { backgroundColor: theme.surface, opacity: pressed ? 0.85 : 1 }]}
+          testID="wardrobe-link"
+        >
+          <Ionicons name="shirt-outline" size={22} color={sage.bar} />
+          <View style={styles.flex}>
+            <Text style={[styles.wardrobeTitle, { color: theme.text }]}>Remi’s wardrobe</Text>
+            <Text style={[styles.levelSub, { color: theme.textMuted }]}>Try on hats, glasses and scarves</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.textMuted} />
         </Pressable>
 
         <View style={styles.tiles}>
@@ -366,6 +383,19 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: spacing.md,
     overflow: 'hidden',
+  },
+  wardrobeRow: {
+    minHeight: 64,
+    borderRadius: 20,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  wardrobeTitle: {
+    fontSize: 16,
+    fontFamily: fonts.bold,
   },
   ground: {
     position: 'absolute',

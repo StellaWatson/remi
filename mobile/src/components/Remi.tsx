@@ -12,6 +12,14 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 
+import {
+  AtlasGradient,
+  FaceWear,
+  HeadWear,
+  NeckWear,
+} from "@/src/components/RemiOutfit";
+import type { Outfit } from "@/src/wardrobe/catalog";
+
 export type RemiPose =
   "hello" | "listening" | "speaking" | "empty" | "sleeping";
 
@@ -22,10 +30,10 @@ type Props = {
   /** Screen-reader label. Pass null when Remi is purely decorative. */
   accessibilityLabel?: string | null;
   /**
-   * Growth level from the Progress tab (1-5) adds Remi's outfit: 1 sprout,
-   * 3 scarf, 4 scholar cap, 5 golden crown. 0 or unset: plain Remi.
+   * What Remi wears (see src/wardrobe/catalog.ts). Unset: plain Remi.
+   * Use outfitForLevel() for a level's default look.
    */
-  level?: number;
+  outfit?: Outfit;
 };
 
 export const REMI_ASPECT = 570 / 400;
@@ -60,12 +68,13 @@ export function Remi({
   pose = "hello",
   size = 200,
   accessibilityLabel,
-  level = 0,
+  outfit,
 }: Props) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const fur = `fur${uid}`;
   const eye = `eye${uid}`;
   const ear = `ear${uid}`;
+  const atlas = `atlas${uid}`;
   const [earL, earR, earScale] = EARS[pose];
 
   const eyesOpen = pose !== "sleeping";
@@ -113,6 +122,7 @@ export function Remi({
             <Stop offset="0" stopColor="#FAD0DB" />
             <Stop offset="1" stopColor="#F29BB2" />
           </LinearGradient>
+          {outfit?.neck === "atlas_scarf" ? <AtlasGradient id={atlas} /> : null}
         </Defs>
 
         <Ellipse
@@ -356,17 +366,8 @@ export function Remi({
             />
           )}
 
-          {/* Level outfit: scarf sits under the arms */}
-          {level >= 3 ? (
-            <G>
-              <Path
-                d="M112 290 C160 318 240 318 288 290 L292 312 C240 342 160 342 108 312 Z"
-                fill="#5E7620"
-                strokeWidth={3.5}
-              />
-              <Path d="M246 318 L262 372 L286 362 L268 312 Z" fill="#4A5E17" strokeWidth={3.5} />
-            </G>
-          ) : null}
+          {/* Outfit: neck wear sits under the arms */}
+          <NeckWear id={outfit?.neck} atlasId={atlas} />
 
           {/* Props and arms */}
           {pose === "empty" ? (
@@ -451,36 +452,9 @@ export function Remi({
             </G>
           ) : null}
 
-          {/* Level outfit: head wear */}
-          {level === 1 ? (
-            <G>
-              <Path d="M200 96 L200 62" fill="none" stroke="#4F7F35" strokeWidth={5} />
-              <Path d="M200 70 C184 50 160 52 156 60 C170 74 188 76 200 70 Z" fill="#6CC56B" strokeWidth={3} />
-              <Path d="M200 62 C214 40 240 40 246 48 C232 64 212 68 200 62 Z" fill="#6CC56B" strokeWidth={3} />
-            </G>
-          ) : null}
-          {level === 4 ? (
-            <G>
-              <Path d="M120 112 L200 82 L280 112 L200 140 Z" fill="#2F3A1C" strokeWidth={3.5} />
-              <Path
-                d="M156 126 L156 150 C180 164 220 164 244 150 L244 126"
-                fill="#2F3A1C"
-                strokeWidth={3.5}
-              />
-              <Path d="M280 112 L284 160" fill="none" stroke="#E0B23A" strokeWidth={4} />
-              <Circle cx={284} cy={166} r={7} fill="#E0B23A" strokeWidth={3} />
-            </G>
-          ) : null}
-          {level >= 5 ? (
-            <G>
-              <Path
-                d="M140 118 L146 64 L174 94 L200 52 L226 94 L254 64 L260 118 Z"
-                fill="#E0B23A"
-                strokeWidth={3.5}
-              />
-              <Circle cx={200} cy={96} r={8} fill="#B4532F" strokeWidth={3} />
-            </G>
-          ) : null}
+          {/* Outfit: face and head wear on top */}
+          <FaceWear id={outfit?.face} />
+          <HeadWear id={outfit?.head} />
 
           {/* Sound arcs and sleep z's */}
           {pose === "listening" ? (

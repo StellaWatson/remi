@@ -1,4 +1,20 @@
 import type { Task } from '@/src/api/types';
+import { currentLocale, strings, useLanguage } from '@/src/i18n';
+
+// Phones and browsers often lack Uzbek month and weekday names in Intl,
+// so Uzbek dates are put together from these.
+const UZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const UZ_WEEKDAYS = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+const UZ_WEEKDAYS_SHORT = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
+
+const isUzbek = () => useLanguage.getState().language === 'uz';
+
+/** Month (0-11), day of month and weekday (0 = Sunday) of a moment in a timezone. */
+function localParts(value: string | Date, timeZone: string): { month: number; day: number; weekday: number } {
+  const key = dayKey(value, timeZone);
+  const [year, month, day] = key.split('-').map(Number);
+  return { month: month - 1, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+}
 
 const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>();
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -56,11 +72,13 @@ export function shiftDayKey(key: string, days: number): string {
 }
 
 export function formatTime(value: string | Date, timeZone: string): string {
+  // en-GB gives a 24-hour clock, which is what Uzbek uses.
+  const locale = isUzbek() ? 'en-GB' : currentLocale();
   const formatter = memo(
     timeFormatters,
-    timeZone,
+    `${locale}|${timeZone}`,
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(locale, {
         timeZone,
         hour: 'numeric',
         minute: '2-digit',
@@ -70,11 +88,16 @@ export function formatTime(value: string | Date, timeZone: string): string {
 }
 
 export function formatDay(value: string | Date, timeZone: string): string {
+  if (isUzbek()) {
+    const { month, day, weekday } = localParts(value, timeZone);
+    return `${UZ_WEEKDAYS_SHORT[weekday]}, ${day}-${UZ_MONTHS[month]}`;
+  }
+  const locale = currentLocale();
   const formatter = memo(
     dayLabelFormatters,
-    timeZone,
+    `${locale}|${timeZone}`,
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(locale, {
         timeZone,
         weekday: 'short',
         month: 'short',
@@ -93,21 +116,27 @@ export function formatDue(
   const key = dayKey(value, timeZone);
   const today = dayKey(now, timeZone);
   const time = formatTime(value, timeZone);
+  const words = strings().common;
   if (key === today) {
-    return `Today · ${time}`;
+    return `${words.today} · ${time}`;
   }
   if (key === shiftDayKey(today, 1)) {
-    return `Tomorrow · ${time}`;
+    return `${words.tomorrow} · ${time}`;
   }
   return `${formatDay(value, timeZone)} · ${time}`;
 }
 
 export function formatHeaderDate(now: Date, timeZone: string): string {
+  if (isUzbek()) {
+    const { month, day, weekday } = localParts(now, timeZone);
+    return `${UZ_WEEKDAYS[weekday]}, ${day}-${UZ_MONTHS[month]}`;
+  }
+  const locale = currentLocale();
   const formatter = memo(
     headerFormatters,
-    timeZone,
+    `${locale}|${timeZone}`,
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(locale, {
         timeZone,
         weekday: 'long',
         month: 'long',
@@ -118,7 +147,7 @@ export function formatHeaderDate(now: Date, timeZone: string): string {
 }
 
 export function formatClock(date: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(isUzbek() ? 'en-GB' : currentLocale(), {
     hour: 'numeric',
     minute: '2-digit',
   }).format(date);

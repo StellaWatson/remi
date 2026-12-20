@@ -13,6 +13,7 @@ import {
 } from '@/src/progress/progress';
 import { fonts, radius, sage, spacing, useTheme } from '@/src/theme';
 import { useTasks } from '@/src/tasks/useTasks';
+import { outfitForLevel } from '@/src/wardrobe/catalog';
 
 const RULES = [
   { amount: '+1', text: 'Finish at least one task you planned for today' },
@@ -77,7 +78,7 @@ export default function GrowthScreen() {
               <View style={styles.stageRemi}>
                 <Remi
                   pose={level.level === 1 ? 'hello' : 'empty'}
-                  level={level.level}
+                  outfit={outfitForLevel(level.level)}
                   size={48 + level.level * 4}
                   accessibilityLabel={null}
                 />

@@ -140,6 +140,7 @@ function RootNavigator() {
           <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
           <Stack.Screen name="completed" options={{ title: 'Completed' }} />
           <Stack.Screen name="growth" options={{ title: 'How Remi grows' }} />
+          <Stack.Screen name="wardrobe" options={{ title: 'Remi’s wardrobe' }} />
           <Stack.Screen
             name="listening"
             options={{ headerShown: false, animation: 'fade', presentation: 'transparentModal' }}

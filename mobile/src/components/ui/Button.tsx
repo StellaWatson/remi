@@ -14,6 +14,7 @@ type Props = {
   fullWidth?: boolean;
   size?: 'large' | 'small';
   accessibilityHint?: string;
+  testID?: string;
 };
 
 /** Ant Design button with the app's variants (primary, default/secondary, ghost, danger). */
@@ -26,6 +27,7 @@ export function Button({
   fullWidth = true,
   size = 'large',
   accessibilityHint,
+  testID,
 }: Props) {
   const theme = useTheme();
   const type = variant === 'primary' ? 'primary' : variant === 'danger' ? 'warning' : variant === 'ghost' ? 'ghost' : undefined;
@@ -44,6 +46,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
+      testID={testID}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={{
         ...styles.base,

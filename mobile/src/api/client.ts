@@ -4,6 +4,7 @@ import type {
   AuthTokens,
   AuthUser,
   LoginInput,
+  OutfitDto,
   PasswordChangeInput,
   ProfileUpdate,
   RegisterInput,
@@ -11,6 +12,7 @@ import type {
   TaskCreateInput,
   TaskFilter,
   TaskUpdateInput,
+  WardrobeResponse,
 } from '@/src/api/types';
 import { isTempId } from '@/src/api/types';
 
@@ -324,6 +326,14 @@ export class ApiClient {
       method: 'POST',
       body: { minutes },
     });
+  }
+
+  getWardrobe(): Promise<WardrobeResponse> {
+    return this.request<WardrobeResponse>('/api/v1/wardrobe');
+  }
+
+  wearOutfit(outfit: OutfitDto): Promise<WardrobeResponse> {
+    return this.request<WardrobeResponse>('/api/v1/wardrobe/outfit', { method: 'PUT', body: outfit });
   }
 
   private assertServerId(taskId: string): void {

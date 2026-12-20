@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 
 import { useSyncStore } from '@/src/offline/queueService';
 import { syncCacheStorage } from '@/src/offline/storage';
+import { useWardrobe } from '@/src/wardrobe/wardrobeStore';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -35,6 +36,7 @@ export const CACHE_MAX_AGE_MS = WEEK_MS;
 /** Remove everything user-specific: query cache, persisted copy, sync queue. */
 export async function resetLocalData(): Promise<void> {
   queryClient.clear();
+  useWardrobe.getState().reset();
   try {
     persister.removeClient();
   } catch {

@@ -13,17 +13,20 @@ import Svg, { Path } from 'react-native-svg';
 
 import { Remi } from '@/src/components/Remi';
 import { SproutIcon } from '@/src/components/SproutIcon';
+import { useStrings } from '@/src/i18n';
 import { fonts, sage } from '@/src/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 /** An Ionicons name, or 'sprout' for the Progress tab's own glyph. */
 type TabIcon = IoniconName | 'sprout';
 
-const TABS: Record<string, { label: string; icon: TabIcon }> = {
-  index: { label: 'Today', icon: 'home-outline' },
-  upcoming: { label: 'Upcoming', icon: 'calendar-outline' },
-  progress: { label: 'Progress', icon: 'sprout' },
-  settings: { label: 'Profile', icon: 'person-outline' },
+type TabLabel = 'today' | 'upcoming' | 'progress' | 'profile';
+
+const TABS: Record<string, { label: TabLabel; icon: TabIcon }> = {
+  index: { label: 'today', icon: 'home-outline' },
+  upcoming: { label: 'upcoming', icon: 'calendar-outline' },
+  progress: { label: 'progress', icon: 'sprout' },
+  settings: { label: 'profile', icon: 'person-outline' },
 };
 
 function TabGlyph({ icon, color }: { icon: TabIcon; color: string }) {
@@ -102,6 +105,7 @@ function slotForTab(tabIndex: number): number {
  * listening screen.
  */
 export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  const s = useStrings();
   const router = useRouter();
   const routes = state.routes.filter((route) => route.name in TABS);
   const activeKey = state.routes[state.index]?.key;
@@ -152,7 +156,8 @@ export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, inset
   const renderTab = (route: (typeof routes)[number], index: number) => {
     const meta = TABS[route.name];
     const focused = route.key === activeKey;
-    const title = descriptors[route.key]?.options.title ?? meta.label;
+    const label = s.tabs[meta.label];
+    const title = descriptors[route.key]?.options.title ?? label;
     return (
       <Pressable
         key={route.key}
@@ -165,7 +170,7 @@ export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, inset
       >
         {focused ? (
           <Text numberOfLines={1} style={styles.activeLabel}>
-            {meta.label}
+            {label}
           </Text>
         ) : (
           <TabGlyph icon={meta.icon} color={ICON} />
@@ -188,7 +193,7 @@ export function LiquidTabBar({ state, descriptors, emitter, navigateToTab, inset
             {routes.slice(0, REMI_SLOT).map((route, i) => renderTab(route, i))}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Talk to Remi"
+              accessibilityLabel={s.tabs.talk}
               accessibilityHint="Opens the listening screen"
               onPress={() => router.push('/listening')}
               style={[styles.slot, { width: slotWidth }]}

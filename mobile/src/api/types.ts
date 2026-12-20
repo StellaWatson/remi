@@ -165,3 +165,20 @@ export interface PasswordChangeInput {
   current_password: string;
   new_password: string;
 }
+
+/** One item id per wardrobe slot; null means nothing is worn there. */
+export interface OutfitDto {
+  head: string | null;
+  face: string | null;
+  neck: string | null;
+}
+
+export interface WardrobeResponse {
+  level: number;
+  carrots: number;
+  /** Shop items the account owns. */
+  owned: string[];
+  /** The saved pick, or null when Remi wears the level look. */
+  outfit: OutfitDto | null;
+  items: { id: string; slot: string; tier: string; price_uzs: number | null; level: number }[];
+}
