@@ -25,6 +25,26 @@ VOICES: dict[VoiceStyle, tuple[str, str]] = {
 }
 
 
+# Birthday surprises: each style has its own voice and delivery.
+Occasion = Literal["birthday_simple", "birthday_party", "birthday_cake"]
+OCCASION_VOICES: dict[Occasion, tuple[str, str]] = {
+    "birthday_simple": ("Callirrhoe", "warm, calm and friendly, a simple heartfelt greeting"),
+    "birthday_party": (
+        "Zephyr",
+        "bright, playful and bubbly, like shouting happy birthday at a party",
+    ),
+    "birthday_cake": (
+        "Zephyr",
+        "joyful and festive, slower and full of feeling, like a birthday toast, sing-song",
+    ),
+}
+SURPRISE_OCCASION: dict[str, Occasion] = {
+    "simple": "birthday_simple",
+    "party": "birthday_party",
+    "cake": "birthday_cake",
+}
+
+
 class TTSError(Exception):
     """Raised when speech could not be generated."""
 
@@ -32,8 +52,11 @@ class TTSError(Exception):
 class TTSProvider(Protocol):
     model: str
 
-    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
-        """Return a complete WAV file (24 kHz, mono, 16-bit PCM)."""
+    def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
+        """Return a complete WAV file (24 kHz, mono, 16-bit PCM).
+
+        `occasion` (birthday surprises) picks its own voice and delivery instead of `voice`.
+        """
         ...
 
 
@@ -50,8 +73,8 @@ class GeminiTTSProvider:
         )
         self.model = model
 
-    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
-        name, style = VOICES[voice]
+    def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
+        name, style = OCCASION_VOICES[occasion] if occasion else VOICES[voice]
         try:
             interaction = self._client.interactions.create(
                 model=self.model,
@@ -81,10 +104,12 @@ class FakeTTSProvider:
 
     def __init__(self, error: Exception | None = None) -> None:
         self.calls: list[tuple[str, VoiceStyle]] = []
+        self.occasions: list[Occasion | None] = []
         self._error = error
 
-    def synthesize(self, text: str, voice: VoiceStyle) -> bytes:
+    def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
         self.calls.append((text, voice))
+        self.occasions.append(occasion)
         if self._error is not None:
             raise self._error
         return silent_wav()

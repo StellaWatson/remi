@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # and deletion requests; leave empty until a support address exists.
     PRIVACY_CONTACT_EMAIL: str | None = None
     APP_DISPLAY_NAME: str = "Remi"
+    # Public address used in surprise links (e.g. https://remi.uz). When unset,
+    # links use the address the request came in on.
+    PUBLIC_BASE_URL: str | None = None
+    # Where the "Start with Remi" button on surprise pages leads (store link).
+    APP_DOWNLOAD_URL: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

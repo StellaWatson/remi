@@ -86,3 +86,17 @@ def test_requires_login(client, fake) -> None:
 def test_every_style_has_a_voice() -> None:
     assert set(VOICES) == {"woman_cheerful", "woman_normal", "man_cheerful", "man_normal"}
     assert len({name for name, _ in VOICES.values()}) == 4
+
+
+def test_birthday_occasions_use_their_own_voice(client, headers, fake) -> None:
+    for occasion in ("birthday_simple", "birthday_party", "birthday_cake"):
+        resp = client.post(
+            "/api/v1/speech",
+            headers=headers,
+            json={"text": "Happy birthday!", "occasion": occasion},
+        )
+        assert resp.status_code == 200
+    # Same text, three voices: none of them came from the cache.
+    assert fake.occasions == ["birthday_simple", "birthday_party", "birthday_cake"]
+    bad = client.post("/api/v1/speech", headers=headers, json={"text": "Hi", "occasion": "wedding"})
+    assert bad.status_code == 422

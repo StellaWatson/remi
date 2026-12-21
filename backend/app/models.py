@@ -9,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     TypeDecorator,
@@ -84,6 +85,7 @@ class User(Base):
     )
     owned_items: Mapped[list["OwnedWardrobeItem"]] = relationship(cascade="all, delete-orphan")
     outfit: Mapped["RemiOutfit | None"] = relationship(cascade="all, delete-orphan")
+    birthdays: Mapped[list["Birthday"]] = relationship(cascade="all, delete-orphan")
 
 
 class RefreshToken(Base):
@@ -178,3 +180,56 @@ class RemiOutfit(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+class Birthday(Base):
+    """A friend's birthday: name, day and month only (never the year)."""
+
+    __tablename__ = "birthdays"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    month: Mapped[int] = mapped_column(Integer, nullable=False)
+    day: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+    surprises: Mapped[list["BirthdaySurprise"]] = relationship(
+        back_populates="birthday",
+        cascade="all, delete-orphan",
+        order_by="BirthdaySurprise.created_at",
+    )
+
+
+class BirthdaySurprise(Base):
+    """A birthday wish shared by link; the friend opens it without an account.
+
+    `token` is the secret in the link. The wish and the thank-you are written by
+    people, so they are untrusted text: escaped on the page, never sent to the LLM.
+    """
+
+    __tablename__ = "birthday_surprises"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    birthday_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("birthdays.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    sender_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    wish: Mapped[str] = mapped_column(String(200), nullable=False)
+    style: Mapped[str] = mapped_column(String(20), nullable=False, default="simple")
+    language: Mapped[str] = mapped_column(String(2), nullable=False, default="uz")
+    play_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    thank_text: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    thanked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+    birthday: Mapped[Birthday] = relationship(back_populates="surprises")

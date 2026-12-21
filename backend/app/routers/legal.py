@@ -13,7 +13,7 @@ from app.config import get_settings
 
 router = APIRouter(tags=["Legal"])
 
-POLICY_UPDATED = "December 17, 2026"
+POLICY_UPDATED = "December 20, 2026"
 
 _STYLE = """
   body { margin: 0; background: #A5B27D; color: #1F2A14;
@@ -69,6 +69,11 @@ can delete it.</p>
   password is stored only as a secure hash (Argon2), never in readable form.</li>
   <li><b>Tasks:</b> what you save: title, notes, due time, repeat rule, category, status, when you
   completed it, the sentence you said to create it and how confident Remi was.</li>
+  <li><b>Friends' birthdays:</b> names and birthdays you add (day and month only, never the
+  year). When you send a birthday surprise, its wish, your display name, how often it was played
+  and the friend's thank-you are stored. Anyone with the surprise link can open that page, so
+  share it only with your friend; deleting the birthday makes the link stop working.</li>
+  <li><b>Remi's wardrobe:</b> the look you picked for Remi and the items you own.</li>
   <li><b>Technical logs:</b> request type, time, errors and your account ID, used to keep the
   service working. Logs do not contain what you say or your task text.</li>
 </ul>
@@ -118,8 +123,9 @@ everything.</p>
   <li><b>Delete your account any time:</b> in the app go to <i>Settings → your profile →
   Delete account</i>, or use the <a href="/account/delete">account deletion page</a>.</li>
   <li>Deletion is immediate and permanent: your account, all tasks and all sign-in sessions are
-  removed from our database. Technical logs, which contain no task text, expire within 30
-  days.</li>
+  removed from our database,
+  including birthdays, surprises and wardrobe items. Technical logs, which contain no task
+  text, expire within 30 days.</li>
 </ul>
 
 <h2>Security</h2>

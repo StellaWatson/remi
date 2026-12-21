@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.deps import get_current_user
 from app.models import User
-from app.speech.provider import TTSError, TTSProvider, VoiceStyle, get_tts_provider
+from app.speech.provider import Occasion, TTSError, TTSProvider, VoiceStyle, get_tts_provider
 
 logger = logging.getLogger("voicetodo.speech")
 router = APIRouter(prefix="/speech", tags=["Speech"])
@@ -23,6 +23,8 @@ class SpeechRequest(BaseModel):
 
     text: str = Field(..., min_length=1, max_length=MAX_SPEECH_CHARS)
     voice: VoiceStyle = "woman_cheerful"
+    # Birthday surprise previews: each style has its own voice.
+    occasion: Occasion | None = None
 
     @field_validator("text")
     @classmethod
@@ -37,18 +39,18 @@ class _AudioCache:
     """Small in-memory LRU: Remi repeats phrases ("Remi is listening", "Saved!")."""
 
     def __init__(self, size: int) -> None:
-        self._items: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+        self._items: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
         self._size = size
         self._lock = Lock()
 
-    def get(self, key: tuple[str, str]) -> bytes | None:
+    def get(self, key: tuple[str, ...]) -> bytes | None:
         with self._lock:
             audio = self._items.get(key)
             if audio is not None:
                 self._items.move_to_end(key)
             return audio
 
-    def put(self, key: tuple[str, str], audio: bytes) -> None:
+    def put(self, key: tuple[str, ...], audio: bytes) -> None:
         with self._lock:
             self._items[key] = audio
             self._items.move_to_end(key)
@@ -79,12 +81,12 @@ def speak(
     """Return Remi's reply as speech. Logs the length and voice only, never the text."""
     if provider is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Natural voice is turned off")
-    key = (payload.voice, payload.text)
+    key = (payload.voice, payload.occasion or "", payload.text)
     audio = audio_cache.get(key)
     cached = audio is not None
     if audio is None:
         try:
-            audio = provider.synthesize(payload.text, payload.voice)
+            audio = provider.synthesize(payload.text, payload.voice, payload.occasion)
         except TTSError as exc:
             logger.warning(
                 "speech_failed user_id=%s voice=%s error=%s", current_user.id, payload.voice, exc

@@ -1,7 +1,8 @@
 """Pydantic v2 request and response schemas for VoiceTodo."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -273,3 +274,115 @@ class WardrobeOut(BaseModel):
     owned: list[str]
     outfit: OutfitBody | None
     items: list[WardrobeItemOut]
+
+
+# --- Birthdays --------------------------------------------------------------------
+
+SurpriseLanguage = Literal["uz", "ru", "en"]
+SurpriseStyle = Literal["simple", "party", "cake"]
+
+
+def _clean_text(value: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError("must not be blank")
+    return cleaned
+
+
+def _check_day(month: int, day: int) -> None:
+    # 2024 is a leap year, so February 29 is allowed.
+    try:
+        date(2024, month, day)
+    except ValueError as exc:
+        raise ValueError("Not a real day of the year") from exc
+
+
+class BirthdayCreate(BaseModel):
+    """A friend's name and birthday; the year is never asked for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=40)
+    month: int = Field(..., ge=1, le=12)
+    day: int = Field(..., ge=1, le=31)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return _clean_text(value)
+
+    @model_validator(mode="after")
+    def real_day(self) -> "BirthdayCreate":
+        _check_day(self.month, self.day)
+        return self
+
+
+class BirthdayUpdate(BaseModel):
+    """Change the name and/or the date. Only fields in the body change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    month: int | None = Field(default=None, ge=1, le=12)
+    day: int | None = Field(default=None, ge=1, le=31)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_text(value)
+
+
+class SurpriseCreate(BaseModel):
+    """The wish Remi says, the look, and the page language for the friend."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wish: str = Field(..., min_length=1, max_length=200)
+    style: SurpriseStyle = "simple"
+    language: SurpriseLanguage = "uz"
+
+    @field_validator("wish")
+    @classmethod
+    def clean_wish(cls, value: str) -> str:
+        return _clean_text(value)
+
+
+class SurpriseOut(BaseModel):
+    """A surprise as its sender sees it: the link, plays and the thank-you."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    url: str
+    wish: str
+    style: str
+    language: str
+    play_count: int
+    thank_text: str | None
+    thanked_at: datetime | None
+    created_at: datetime
+
+
+class BirthdayOut(BaseModel):
+    """A birthday with its next date in the user's timezone."""
+
+    id: uuid.UUID
+    name: str
+    month: int
+    day: int
+    next_date: date
+    days_until: int
+    latest_surprise: SurpriseOut | None
+
+
+class ThanksCreate(BaseModel):
+    """A short thank-you from the friend who got the surprise."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(..., min_length=1, max_length=80)
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return _clean_text(value)
