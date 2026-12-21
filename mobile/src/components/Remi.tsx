@@ -34,6 +34,8 @@ type Props = {
    * Use outfitForLevel() for a level's default look.
    */
   outfit?: Outfit;
+  /** Birthday party hat, worn instead of any head item. */
+  partyHat?: boolean;
 };
 
 export const REMI_ASPECT = 570 / 400;
@@ -69,6 +71,7 @@ export function Remi({
   size = 200,
   accessibilityLabel,
   outfit,
+  partyHat = false,
 }: Props) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const fur = `fur${uid}`;
@@ -454,7 +457,7 @@ export function Remi({
 
           {/* Outfit: face and head wear on top */}
           <FaceWear id={outfit?.face} />
-          <HeadWear id={outfit?.head} />
+          <HeadWear id={partyHat ? 'party_hat' : outfit?.head} />
 
           {/* Sound arcs and sleep z's */}
           {pose === "listening" ? (

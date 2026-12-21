@@ -3,11 +3,15 @@ import type {
   AuthSession,
   AuthTokens,
   AuthUser,
+  Birthday,
+  BirthdayInput,
   LoginInput,
   OutfitDto,
   PasswordChangeInput,
   ProfileUpdate,
   RegisterInput,
+  Surprise,
+  SurpriseInput,
   Task,
   TaskCreateInput,
   TaskFilter,
@@ -275,10 +279,10 @@ export class ApiClient {
   // --- Speech ---------------------------------------------------------------
 
   /** Remi's reply as natural speech (WAV bytes). 503 means "use the phone's voice". */
-  speech(text: string, voice: string): Promise<ArrayBuffer> {
+  speech(text: string, voice: string, occasion?: string): Promise<ArrayBuffer> {
     return this.request<ArrayBuffer>('/api/v1/speech', {
       method: 'POST',
-      body: { text, voice },
+      body: occasion ? { text, voice, occasion } : { text, voice },
       binary: true,
     });
   }
@@ -334,6 +338,25 @@ export class ApiClient {
 
   wearOutfit(outfit: OutfitDto): Promise<WardrobeResponse> {
     return this.request<WardrobeResponse>('/api/v1/wardrobe/outfit', { method: 'PUT', body: outfit });
+  }
+
+  listBirthdays(): Promise<Birthday[]> {
+    return this.request<Birthday[]>('/api/v1/birthdays');
+  }
+
+  addBirthday(input: BirthdayInput): Promise<Birthday> {
+    return this.request<Birthday>('/api/v1/birthdays', { method: 'POST', body: input });
+  }
+
+  deleteBirthday(id: string): Promise<void> {
+    return this.request<void>(`/api/v1/birthdays/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  createSurprise(birthdayId: string, input: SurpriseInput): Promise<Surprise> {
+    return this.request<Surprise>(`/api/v1/birthdays/${encodeURIComponent(birthdayId)}/surprises`, {
+      method: 'POST',
+      body: input,
+    });
   }
 
   private assertServerId(taskId: string): void {

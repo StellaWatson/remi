@@ -182,3 +182,39 @@ export interface WardrobeResponse {
   outfit: OutfitDto | null;
   items: { id: string; slot: string; tier: string; price_uzs: number | null; level: number }[];
 }
+
+export interface Surprise {
+  id: string;
+  /** Public link the friend opens; no account needed. */
+  url: string;
+  wish: string;
+  style: string;
+  language: string;
+  play_count: number;
+  thank_text: string | null;
+  thanked_at: string | null;
+  created_at: string;
+}
+
+export interface Birthday {
+  id: string;
+  name: string;
+  month: number;
+  day: number;
+  /** YYYY-MM-DD of the next birthday in the user's timezone. */
+  next_date: string;
+  days_until: number;
+  latest_surprise: Surprise | null;
+}
+
+export interface BirthdayInput {
+  name: string;
+  month: number;
+  day: number;
+}
+
+export interface SurpriseInput {
+  wish: string;
+  style: 'simple' | 'party' | 'cake';
+  language: 'uz' | 'ru' | 'en';
+}

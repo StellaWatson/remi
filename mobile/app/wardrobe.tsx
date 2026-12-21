@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { BuySheet } from '@/src/components/BuySheet';
 import { Remi } from '@/src/components/Remi';
 import { fmt, useStrings } from '@/src/i18n';
 import { Button } from '@/src/components/ui/Button';
@@ -53,6 +54,11 @@ export default function WardrobeScreen() {
         .filter((reason): reason is string => !!reason),
     [preview, level, owned, s],
   );
+  // The first item in the look that can be bought now (a shop item not owned, level reached).
+  const buyable = outfitItems(preview).find(
+    (item) => item.tier !== 'earned' && !owned.has(item.id) && level >= item.level,
+  );
+  const [buying, setBuying] = useState<WardrobeItem | null>(null);
   const previewNames = outfitItems(preview).map((item) => s.items[item.id].name);
   const price = (amount: number) => formatUzs(amount, s.common.currency);
 
@@ -197,16 +203,25 @@ export default function WardrobeScreen() {
               <Button title={w.undo} variant="secondary" onPress={() => setDraft(null)} />
             </View>
             <View style={styles.flexWide}>
-              <Button
-                title={locked.length ? w.notUnlocked : w.wear}
-                disabled={locked.length > 0}
-                onPress={save}
-                testID="wardrobe-wear"
-              />
+              {buyable ? (
+                <Button
+                  title={fmt(w.buy, { name: s.items[buyable.id].name })}
+                  onPress={() => setBuying(buyable)}
+                  testID="wardrobe-buy"
+                />
+              ) : (
+                <Button
+                  title={locked.length ? w.notUnlocked : w.wear}
+                  disabled={locked.length > 0}
+                  onPress={save}
+                  testID="wardrobe-wear"
+                />
+              )}
             </View>
           </View>
         </View>
       ) : null}
+      <BuySheet item={buying} preview={preview} onClose={() => setBuying(null)} />
     </Screen>
   );
 }

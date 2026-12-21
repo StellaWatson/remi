@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { EmptyState } from '@/src/components/EmptyState';
+import { BirthdayCard } from '@/src/components/BirthdayCard';
 import { LanguageMenu } from '@/src/components/LanguageMenu';
 import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
@@ -66,7 +67,21 @@ export default function TodayScreen() {
       <VoicePickerSheet visible={voicePicker} onClose={() => setVoicePicker(false)} />
       <NavBar
         title={s.today.title}
-        left={<LanguageMenu />}
+        left={
+          <View style={styles.navLeft}>
+            <LanguageMenu />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.birthdays.open}
+              onPress={() => router.push('/birthdays')}
+              hitSlop={8}
+              style={styles.iconButton}
+              testID="birthdays-button"
+            >
+              <Ionicons name="gift-outline" size={22} color={theme.text} />
+            </Pressable>
+          </View>
+        }
         right={
           <Pressable
             accessibilityRole="button"
@@ -97,6 +112,8 @@ export default function TodayScreen() {
         </View>
 
         {actionError ? <Text style={[styles.error, { color: theme.danger }]}>{actionError}</Text> : null}
+
+        <BirthdayCard />
 
         {isLoading && tasks.length === 0 ? (
           <ActivityIndicator color={theme.primaryText} style={styles.loader} />
@@ -185,6 +202,7 @@ const styles = StyleSheet.create({
   banner: {
     marginBottom: spacing.sm,
   },
+  navLeft: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   iconButton: {
     width: 48,
     height: 44,

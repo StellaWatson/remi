@@ -41,8 +41,25 @@ let naturalPausedUntil = 0;
 let audioModeSet = false;
 const memoryCache = new Map<string, string>();
 
-function cacheKey(text: string, style: VoiceStyle): string {
-  return `${style}|${text}`;
+/** Birthday surprises: each style has its own voice (see backend OCCASION_VOICES). */
+export type Occasion = 'birthday_simple' | 'birthday_party' | 'birthday_cake';
+
+/** Extra options for one utterance. */
+export type SpeakOptions = {
+  occasion?: Occasion;
+  /** Device-voice language when the text is not English, e.g. 'ru-RU'. */
+  language?: string;
+};
+
+// How the phone's own voice changes for each birthday style (fallback only).
+const OCCASION_DEVICE: Record<Occasion, { pitch: number; rate: number }> = {
+  birthday_simple: { pitch: 1.0, rate: 0.95 },
+  birthday_party: { pitch: 1.25, rate: 1.05 },
+  birthday_cake: { pitch: 1.15, rate: 0.85 },
+};
+
+function cacheKey(text: string, style: VoiceStyle, occasion?: Occasion): string {
+  return occasion ? `${style}|${occasion}|${text}` : `${style}|${text}`;
 }
 
 /** Short stable file name for a phrase (djb2 hash + length). */
@@ -54,13 +71,13 @@ function fileNameFor(key: string): string {
   return `remi-voice-${(hash >>> 0).toString(16)}-${key.length}.wav`;
 }
 
-async function audioUriFor(text: string, style: VoiceStyle): Promise<string> {
-  const key = cacheKey(text, style);
+async function audioUriFor(text: string, style: VoiceStyle, occasion?: Occasion): Promise<string> {
+  const key = cacheKey(text, style, occasion);
   const cached = memoryCache.get(key);
   if (cached) return cached;
 
   if (Platform.OS === 'web') {
-    const bytes = await apiClient.speech(text, style);
+    const bytes = await (occasion ? apiClient.speech(text, style, occasion) : apiClient.speech(text, style));
     const uri = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
     memoryCache.set(key, uri);
     return uri;
@@ -69,7 +86,7 @@ async function audioUriFor(text: string, style: VoiceStyle): Promise<string> {
   // Native: keep the recording in the cache directory across app launches.
   const file = new File(Paths.cache, fileNameFor(key));
   if (!file.exists) {
-    const bytes = await apiClient.speech(text, style);
+    const bytes = await (occasion ? apiClient.speech(text, style, occasion) : apiClient.speech(text, style));
     file.write(new Uint8Array(bytes));
   }
   memoryCache.set(key, file.uri);
@@ -92,12 +109,21 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-function speakWithDevice(text: string, style: VoiceStyle, finish: () => void, onStart?: () => void) {
+function speakWithDevice(
+  text: string,
+  style: VoiceStyle,
+  finish: () => void,
+  onStart?: () => void,
+  options: SpeakOptions = {},
+) {
   playing = { player: null, finish };
   onStart?.();
+  const voiceOptions = speechOptionsFor(style);
   Speech.speak(text, {
-    language: LANGUAGE,
-    ...speechOptionsFor(style),
+    language: options.language ?? LANGUAGE,
+    // A chosen English voice would mispronounce other languages.
+    ...(options.language ? { pitch: voiceOptions.pitch, rate: voiceOptions.rate } : voiceOptions),
+    ...(options.occasion ? OCCASION_DEVICE[options.occasion] : {}),
     onDone: finish,
     onStopped: finish,
     onError: finish,
@@ -130,8 +156,13 @@ export function stopSpeaking(): void {
   }
 }
 
-/** Says `text` in Remi's chosen voice (or `style`, for previews). */
-export function speakAsRemi(text: string, callbacks: SpeakCallbacks = {}, style?: VoiceStyle): void {
+/** Says `text` in Remi's chosen voice (or `style`, for previews; `options` for birthdays). */
+export function speakAsRemi(
+  text: string,
+  callbacks: SpeakCallbacks = {},
+  style?: VoiceStyle,
+  options: SpeakOptions = {},
+): void {
   stopSpeaking();
   const id = sequence;
   const prefs = useVoicePrefs.getState();
@@ -153,7 +184,7 @@ export function speakAsRemi(text: string, callbacks: SpeakCallbacks = {}, style?
 
   const useNatural = prefs.naturalVoice && Date.now() >= naturalPausedUntil && typeof apiClient.speech === 'function';
   if (!useNatural) {
-    speakWithDevice(text, voice, finish, callbacks.onStart);
+    speakWithDevice(text, voice, finish, callbacks.onStart, options);
     return;
   }
 
@@ -163,7 +194,7 @@ export function speakAsRemi(text: string, callbacks: SpeakCallbacks = {}, style?
     audioModeSet = true;
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
   }
-  void withTimeout(audioUriFor(text, voice), NATURAL_TIMEOUT_MS)
+  void withTimeout(audioUriFor(text, voice, options.occasion), NATURAL_TIMEOUT_MS)
     .then((uri) => {
       if (id !== sequence || done) return; // stopped or replaced meanwhile
       playFile(uri, finish, callbacks.onStart);
@@ -174,7 +205,7 @@ export function speakAsRemi(text: string, callbacks: SpeakCallbacks = {}, style?
       if (error instanceof ApiError && error.status === 503) {
         naturalPausedUntil = Date.now() + BACKOFF_MS;
       }
-      speakWithDevice(text, voice, finish, callbacks.onStart);
+      speakWithDevice(text, voice, finish, callbacks.onStart, options);
     });
 }
 

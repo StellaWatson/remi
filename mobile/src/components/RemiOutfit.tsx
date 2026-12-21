@@ -103,7 +103,8 @@ export function FaceWear({ id }: { id?: ItemId }) {
   }
 }
 
-export function HeadWear({ id }: { id?: ItemId }) {
+/** Head items, plus the party hat Remi wears for birthday surprises (not sold in the wardrobe). */
+export function HeadWear({ id }: { id?: ItemId | 'party_hat' }) {
   switch (id) {
     case 'sprout':
       return (
@@ -159,6 +160,15 @@ export function HeadWear({ id }: { id?: ItemId }) {
           <Path d="M168 84 L168 124 M200 74 L200 124 M232 84 L232 124" fill="none" stroke="#B93A3A" strokeWidth={3} />
           <Path d="M126 122 C170 110 230 110 274 122 L274 148 C230 136 170 136 126 148 Z" fill="#F4EFE6" strokeWidth={3.5} />
           <Circle cx={200} cy={62} r={18} fill="#F4EFE6" strokeWidth={3.5} />
+        </G>
+      );
+    case 'party_hat':
+      return (
+        <G>
+          <Path d="M162 120 L196 26 L242 116 C216 126 186 128 162 120 Z" fill="#9B8CFF" strokeWidth={3.5} />
+          <Path d="M176 82 L214 80 L222 96 L170 100 Z" fill="#F6C343" stroke="none" />
+          <Path d="M186 56 L206 55 L211 66 L182 68 Z" fill="#E0405F" stroke="none" />
+          <Circle cx={196} cy={24} r={12} fill="#E0405F" strokeWidth={3} />
         </G>
       );
     default:
