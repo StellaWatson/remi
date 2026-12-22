@@ -123,6 +123,38 @@ TASKS = [
         "FREQ=WEEKLY;BYDAY=MO",
     ),
     ("uz", "har kuni soat 8 da dori ichishni eslat", "dori ichish", "Tue 22 08:00", "FREQ=DAILY"),
+    # Clock times said as words, "yarim" (half past), a bare "5 da", no apostrophes.
+    (
+        "uz",
+        "ertaga soat beshda onamga qongiroq qilishni eslatib qoy",
+        "onamga qongiroq qilish",
+        "Tue 22 17:00",
+        None,
+    ),
+    ("uz", "soat o'n ikkida tushlik qilishni eslat", "tushlik qilish", "Tue 22 12:00", None),
+    (
+        "uz",
+        "ertaga soat besh yarimda onamga qo'ng'iroq qilishni eslat",
+        "onamga qo'ng'iroq qilish",
+        "Tue 22 17:30",
+        None,
+    ),
+    ("uz", "ertaga soat ikkida majlis", "majlis", "Tue 22 14:00", None),
+    (
+        "uz",
+        "ertaga 5 da onamga qo'ng'iroq qilishni eslat",
+        "onamga qo'ng'iroq qilish",
+        "Tue 22 17:00",
+        None,
+    ),
+    # Uzbek written in Cyrillic.
+    (
+        "uz",
+        "эртага соат 5 да онамга қўнғироқ қилишни эслат",
+        "onamga qo'ng'iroq qilish",
+        "Tue 22 17:00",
+        None,
+    ),
 ]
 
 # (language, utterance, first local day, last local day exclusive)
@@ -134,7 +166,15 @@ AGENDA = [
     ("uz", "bugun nima ishlarim bor", "Mon 21", "Tue 22"),
     ("uz", "ertaga rejalarim qanday", "Tue 22", "Wed 23"),
     ("uz", "shu hafta nima rejalarim bor", "Mon 21", "Mon 28"),
+    ("uz", "бугун нима ишларим бор", "Mon 21", "Tue 22"),
 ]
+
+
+def test_an_unread_uzbek_clock_word_is_not_saved_as_a_guess() -> None:
+    # "soat" left over means the time could not be read: the LLM decides, not a guess.
+    text = "ertaga soat qachondir onamga qo'ng'iroq qilishni eslat"
+    result = parse_with_rules(_request("uz", text))
+    assert result.confidence < 0.65
 
 
 def _request(language: str, text: str) -> InterpretRequest:

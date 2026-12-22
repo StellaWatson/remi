@@ -15,7 +15,13 @@ from dateutil.relativedelta import relativedelta
 
 from app.assistant.categories import subject_category
 from app.assistant.day_plan import build_day_plan, organized_tasks
-from app.assistant.multilingual import is_question, question, to_english, understood_command
+from app.assistant.multilingual import (
+    has_unread_time,
+    is_question,
+    question,
+    to_english,
+    understood_command,
+)
 from app.assistant.schemas import (
     MAX_TASKS_PER_UTTERANCE,
     AgendaPayload,
@@ -1123,7 +1129,9 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
         needs_time = due_at is None
         # Russian/Uzbek without a verb the rewrite knows: the title is a guess,
         # so let the LLM (when there is one) read the original words.
-        guessed = language != "en" and not understood_command(compact)
+        guessed = language != "en" and (
+            not understood_command(compact) or has_unread_time(compact)
+        )
         is_vague = needs_time or vague or date_result.ambiguous or guessed
         confidence = VAGUE_CONFIDENCE if is_vague else CLEAR_CONFIDENCE
         clarifying = None

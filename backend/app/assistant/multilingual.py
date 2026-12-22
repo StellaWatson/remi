@@ -330,9 +330,12 @@ _UZ_PHRASES: list[tuple[str, str]] = [
         r"\s*(?:da|larda)?\b",
         r" at \1:\2 pm ",
     ),
+    (r"\bsoat\s+(\d{1,2})\s+yarim(?:da|ga)?\b", r" at \1:30 "),
     (r"\bsoat\s+(\d{1,2}:\d{2})\s*(?:da|larda)?\b", r" at \1 "),
     (r"\bsoat\s+(\d{1,2})\s*(?:da|larda|ga)?\b", r" at \1 "),
     (r"\b(\d{1,2}:\d{2})\s*(?:da|larda)\b", r" at \1 "),
+    # "ertaga 5 da" (no "soat"): a number with -da is a clock time.
+    (r"\b(\d{1,2})\s*-?\s*(?:da|larda)\b", r" at \1 "),
     (r"\btushda\b", " at noon "),
     (r"\byarim\s+tunda\b", " at midnight "),
     # Recurrence.
@@ -367,9 +370,17 @@ _UZ_PHRASES: list[tuple[str, str]] = [
 
 
 def _uz_numbers(text: str) -> str:
+    def number(match: re.Match[str]) -> str:
+        return str(_UZ_NUMBERS[match.group(1).lower()])
+
+    # "yigirma daqiqadan keyin", "bir soatdan keyin".
+    text = re.sub(
+        rf"\b({_UZ_NUMBER})\b(?=\s+(?:soat|daqiqa|minut|kun|hafta))", number, text, flags=_I
+    )
+    # Clock times said as words: "soat beshda", "soat o'n ikkida", "soat to'rt yarimda".
     return re.sub(
-        rf"\b({_UZ_NUMBER})\b(?=\s+(?:soat|daqiqa|minut|kun|hafta))",
-        lambda match: str(_UZ_NUMBERS[match.group(1).lower()]),
+        rf"\b(soat\s+)({_UZ_NUMBER})(?=(?:da|ga|larda)?\b|\s+yarim)",
+        lambda match: match.group(1) + str(_UZ_NUMBERS[match.group(2).lower()]),
         text,
         flags=_I,
     )
@@ -408,8 +419,35 @@ _UZ_BEFORE_COMMAND = re.compile(
 _UZ_EVENT_VERB = re.compile(r"\b(?:qo'sh|qo'y|yoz|kirit)(?:ib\s+qo'y)?(?:ing|gin)?\b", _I)
 
 
+# Uzbek is also written in Cyrillic (older keyboards, some recognizers).
+_UZ_CYRILLIC = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j",
+    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
+    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "x", "ц": "ts",
+    "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "'", "ь": "", "ы": "i", "э": "e", "ю": "yu",
+    "я": "ya", "ў": "o'", "қ": "q", "ғ": "g'", "ҳ": "h",
+}  # fmt: skip
+
+
+def uzbek_latin(text: str) -> str:
+    """Spells Cyrillic Uzbek in the Latin alphabet ("эртага соат 5 да" -> "ertaga soat 5 da")."""
+    if not re.search("[а-яёўқғҳ]", text, _I):
+        return text
+    # "е" at the start of a word (or after a vowel) is "ye": "ерга" -> "yerga".
+    text = re.sub(r"(?<![а-яёўқғҳ])е|(?<=[аеёиоуэюяў])е", "ye", text, flags=_I)
+    text = re.sub(r"(?<![а-яёўқғҳ])Е", "Ye", text)
+    out = []
+    for char in text:
+        latin = _UZ_CYRILLIC.get(char.lower())
+        if latin is None:
+            out.append(char)
+        else:
+            out.append(latin.capitalize() if char.isupper() else latin)
+    return "".join(out)
+
+
 def uzbek_to_english(text: str) -> str:
-    working = _APOSTROPHES.sub("'", text)
+    working = _APOSTROPHES.sub("'", uzbek_latin(text))
     working = _uz_names(_uz_numbers(working))
     working = _UZ_BEFORE_COMMAND.sub(r"\1", working)
     working = _with_command_first(working, _UZ_ADD, "add a reminder")
@@ -440,6 +478,15 @@ _KNOWN_COMMAND = re.compile(
     r"read my day",
     re.I,
 )
+
+
+# A clock word the rewrite could not read ("soat qachon"): the time would be a guess.
+_UNREAD_TIME = re.compile(r"\bsoat\b|\bчас(?:а|ов)?\b", _I)
+
+
+def has_unread_time(english: str) -> bool:
+    """True when the rewrite left a Russian/Uzbek clock word it could not turn into a time."""
+    return _UNREAD_TIME.search(english) is not None
 
 
 def understood_command(english: str) -> bool:
