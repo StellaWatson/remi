@@ -28,7 +28,7 @@ import { useTaskListActions } from '@/src/tasks/useTaskListActions';
 import { useTasks } from '@/src/tasks/useTasks';
 import { formatHeaderDate, formatTime } from '@/src/utils/dates';
 import { fmt, plural, useLanguage, useStrings } from '@/src/i18n';
-import { LISTENING_REPLY } from '@/src/voice/replies';
+import { listeningReply } from '@/src/voice/replies';
 import { preloadSpeech } from '@/src/voice/remiSpeaker';
 import { useVoicePrefs } from '@/src/voice/voicePrefs';
 import { useRemiOutfit } from '@/src/wardrobe/useRemiOutfit';
@@ -59,8 +59,8 @@ export default function TodayScreen() {
 
   useEffect(() => {
     // Remi says this the moment you tap it, so fetch the natural recording early.
-    preloadSpeech([LISTENING_REPLY]);
-  }, [voiceStyle, naturalVoice]);
+    preloadSpeech([listeningReply()]);
+  }, [voiceStyle, naturalVoice, language]);
 
   return (
     <Screen>
@@ -79,6 +79,17 @@ export default function TodayScreen() {
               testID="birthdays-button"
             >
               <Ionicons name="gift-outline" size={22} color={theme.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.today.wardrobe}
+              accessibilityHint={s.today.wardrobeHint}
+              onPress={() => router.push('/wardrobe')}
+              hitSlop={8}
+              style={styles.iconButton}
+              testID="wardrobe-button"
+            >
+              <Ionicons name="shirt-outline" size={22} color={theme.text} />
             </Pressable>
           </View>
         }

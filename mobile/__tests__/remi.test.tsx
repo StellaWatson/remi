@@ -9,6 +9,7 @@ import { NO_SPEECH_MS, SILENCE_MS } from '@/src/voice/useVoiceAssistant';
 import { useVoicePrefs } from '@/src/voice/voicePrefs';
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import { useLanguage } from '@/src/i18n';
 
 const mockRouter = { canGoBack: jest.fn(() => true), back: jest.fn(), replace: jest.fn() };
 // Latest handler per speech-recognition event, registered by the hook.
@@ -138,7 +139,7 @@ describe('Talking to Remi', () => {
     await say('Hey Remi, remind me to call mom on January 2nd at 5 pm');
 
     await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
-    expect(interpret).toHaveBeenCalledWith('remind me to call mom on January 2nd at 5 pm', 'UTC', expect.any(Date), null);
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom on January 2nd at 5 pm', 'UTC', expect.any(Date), null, 'en');
     expect(screen.getByText('Call mom')).toBeTruthy();
     expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Should I save it?'), expect.any(Object));
     expect(createTask).not.toHaveBeenCalled();
@@ -190,6 +191,7 @@ describe('Talking to Remi', () => {
       'UTC',
       expect.any(Date),
       'remind me tomorrow at 5 pm',
+      'en',
     );
     await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
     await fireEvent.press(screen.getByText('Confirm'));
@@ -423,7 +425,7 @@ describe('Talking to Remi', () => {
     await hear('call mom at five');
     await wait(SILENCE_MS);
     await waitFor(() => expect(interpret).toHaveBeenCalledTimes(1));
-    expect(interpret).toHaveBeenCalledWith('remind me to call mom at five', 'UTC', expect.any(Date), null);
+    expect(interpret).toHaveBeenCalledWith('remind me to call mom at five', 'UTC', expect.any(Date), null, 'en');
     Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
   });
 
@@ -445,7 +447,7 @@ describe('Talking to Remi', () => {
     await wait(SILENCE_MS - 500);
     await hear('remind me to call mom', false);
     await wait(SILENCE_MS);
-    await waitFor(() => expect(interpret).toHaveBeenCalledWith('remind me to call mom', 'UTC', expect.any(Date), null));
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('remind me to call mom', 'UTC', expect.any(Date), null, 'en'));
   });
 
   it('finishes right away when you tap Remi', async () => {
@@ -463,7 +465,7 @@ describe('Talking to Remi', () => {
     await waitFor(() => expect(recognition.start).toHaveBeenCalled());
     await hear('buy milk', false);
     await fireEvent.press(screen.getByTestId('mic-button'));
-    await waitFor(() => expect(interpret).toHaveBeenCalledWith('buy milk', 'UTC', expect.any(Date), null));
+    await waitFor(() => expect(interpret).toHaveBeenCalledWith('buy milk', 'UTC', expect.any(Date), null, 'en'));
   });
 
   it('gives up politely when nothing is said', async () => {
@@ -504,5 +506,73 @@ describe('Talking to Remi', () => {
     await fireEvent.press(screen.getByTestId('close-listening'));
     expect(recognition.abort).toHaveBeenCalled();
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  describe('in Russian and Uzbek', () => {
+    afterEach(async () => {
+      await act(async () => useLanguage.getState().setLanguage('en'));
+    });
+
+    it('listens in Russian, sends the language, and answers in Russian', async () => {
+      await act(async () => useLanguage.getState().setLanguage('ru'));
+      interpret.mockResolvedValue({
+        intent: 'create_task',
+        confidence: 0.9,
+        parser_source: 'rules',
+        task: { title: 'позвонить маме', due_at: '2030-01-02T17:00:00Z', repeat_rule: null, notes: null },
+        event: null,
+        agenda_query: null,
+        task_action: null,
+        clarifying_question: null,
+      });
+      await render(<ListeningScreen />);
+      await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+      expect(recognition.start).toHaveBeenCalledWith(expect.objectContaining({ lang: 'ru-RU' }));
+      // "Remi is listening", in Russian and with a Russian voice.
+      expect(speak).toHaveBeenCalledWith('Remi слушает', expect.objectContaining({ language: 'ru-RU' }));
+
+      await say('напомни 2 января в 5 вечера позвонить маме');
+      expect(interpret).toHaveBeenCalledWith(
+        'напомни 2 января в 5 вечера позвонить маме',
+        'UTC',
+        expect.any(Date),
+        null,
+        'ru',
+      );
+      await waitFor(() => expect(screen.getByTestId('confirm-card')).toBeTruthy());
+      const reply = speak.mock.calls[speak.mock.calls.length - 1];
+      expect(reply[0]).toMatch(/^Понял\. Позвонить маме, .+\. Сохранить\?$/);
+      expect(reply[1]).toEqual(expect.objectContaining({ language: 'ru-RU' }));
+      expect(screen.getByText('Новое напоминание')).toBeTruthy();
+      expect(screen.getByText('Подтвердить')).toBeTruthy();
+    });
+
+    it('listens in Uzbek and asks its question back in Uzbek', async () => {
+      await act(async () => useLanguage.getState().setLanguage('uz'));
+      interpret.mockResolvedValue({
+        intent: 'unknown',
+        confidence: 0.55,
+        parser_source: 'rules',
+        task: null,
+        event: null,
+        agenda_query: null,
+        task_action: null,
+        // The server writes its questions in the user's language.
+        clarifying_question: 'Nimani eslatay?',
+      });
+      await render(<ListeningScreen />);
+      await waitFor(() => expect(recognition.start).toHaveBeenCalled());
+      expect(recognition.start).toHaveBeenCalledWith(expect.objectContaining({ lang: 'uz-UZ' }));
+      expect(screen.getByText('Shoshilmang. Tugatgach, Remi’ni bosing')).toBeTruthy();
+
+      await say('ertaga soat 5 da eslat');
+      expect(interpret).toHaveBeenCalledWith('ertaga soat 5 da eslat', 'UTC', expect.any(Date), null, 'uz');
+      await waitFor(() =>
+        expect(speak).toHaveBeenLastCalledWith('Nimani eslatay?', expect.objectContaining({ language: 'uz-UZ' })),
+      );
+      // Remi listens for the answer, still in Uzbek.
+      await waitFor(() => expect(recognition.start).toHaveBeenCalledTimes(2));
+      expect(recognition.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'uz-UZ' }));
+    });
   });
 });

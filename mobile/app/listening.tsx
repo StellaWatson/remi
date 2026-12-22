@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DayPlanCard } from '@/src/components/DayPlanCard';
 import { Remi, type RemiPose } from '@/src/components/Remi';
 import { Button } from '@/src/components/ui/Button';
+import { fmt, plural, useStrings, type Strings } from '@/src/i18n';
 import { fonts, radius, spacing, useTheme } from '@/src/theme';
 import { useAuthStore } from '@/src/auth/authStore';
 import { deviceTimezone } from '@/src/utils/validation';
@@ -41,20 +42,18 @@ function poseFor(phase: VoicePhase, speaking: boolean): RemiPose {
   }
 }
 
-function statusFor(phase: VoicePhase, answering: boolean): string {
+function statusFor(phase: VoicePhase, answering: boolean, s: Strings): string {
   switch (phase) {
     case 'listening':
-      return answering
-        ? 'Answer Remi. Tap Remi when you’re done'
-        : 'Take your time. Tap Remi when you’re done';
+      return answering ? s.voice.statusAnswer : s.voice.statusListening;
     case 'greeting':
-      return 'Starting…';
+      return s.voice.statusStarting;
     case 'thinking':
-      return 'Thinking…';
+      return s.voice.statusThinking;
     case 'saving':
-      return 'Saving…';
+      return s.voice.statusSaving;
     default:
-      return 'Tap Remi to talk';
+      return s.voice.statusIdle;
   }
 }
 
@@ -65,6 +64,8 @@ function statusFor(phase: VoicePhase, answering: boolean): string {
  */
 export default function ListeningScreen() {
   const theme = useTheme();
+  const s = useStrings();
+  const t = s.voice;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const voice = useVoiceAssistant();
@@ -142,7 +143,7 @@ export default function ListeningScreen() {
       <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={t.close}
           onPress={close}
           hitSlop={8}
           style={styles.close}
@@ -219,7 +220,7 @@ export default function ListeningScreen() {
             testID="confirm-card"
           >
             <Text style={[styles.cardLabel, { color: theme.textSubtle }]}>
-              {many ? `${proposals.length} new reminders` : 'New reminder'}
+              {many ? plural(t.newReminders, proposals.length) : t.newReminder}
             </Text>
             {proposals.map((proposal, index) => (
               <View
@@ -244,7 +245,7 @@ export default function ListeningScreen() {
                   <View style={styles.cardWhen}>
                     <Icon name="clock-circle" size={14} color={theme.textMuted} />
                     <Text style={[styles.cardWhenText, { color: theme.textMuted }]}>
-                      {proposal.when ?? 'No time set'}
+                      {proposal.when ?? t.noTime}
                       {proposal.duration ? ` · ${proposal.duration}` : ''}
                     </Text>
                   </View>
@@ -252,7 +253,7 @@ export default function ListeningScreen() {
                 {many ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${proposal.title}`}
+                    accessibilityLabel={fmt(t.remove, { title: proposal.title })}
                     onPress={() => voice.removeProposal(index)}
                     disabled={busy}
                     hitSlop={8}
@@ -267,13 +268,13 @@ export default function ListeningScreen() {
             <View style={styles.cardActions}>
               <View style={styles.cardButton}>
                 {many ? (
-                  <Button title="Cancel" variant="secondary" onPress={voice.cancel} disabled={busy} />
+                  <Button title={t.cancel} variant="secondary" onPress={voice.cancel} disabled={busy} />
                 ) : (
-                  <Button title="Edit" variant="secondary" onPress={edit} disabled={busy} />
+                  <Button title={t.edit} variant="secondary" onPress={edit} disabled={busy} />
                 )}
               </View>
               <View style={styles.cardButton}>
-                <Button title={many ? 'Save all' : 'Confirm'} onPress={() => void voice.confirm()} loading={voice.phase === 'saving'} />
+                <Button title={many ? t.saveAll : t.confirm} onPress={() => void voice.confirm()} loading={voice.phase === 'saving'} />
               </View>
             </View>
           </View>
@@ -287,17 +288,17 @@ export default function ListeningScreen() {
               value={typed}
               onChangeText={setTyped}
               onSubmitEditing={sendTyped}
-              placeholder="Remind me to call mom at 5 PM"
+              placeholder={t.typePlaceholder}
               placeholderTextColor={theme.textSubtle}
               returnKeyType="send"
               autoFocus
-              accessibilityLabel="Type a request for Remi"
+              accessibilityLabel={t.typeLabel}
               style={[styles.typeInput, { color: theme.text }]}
               testID="type-input"
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={t.send}
               onPress={sendTyped}
               style={styles.send}
               testID="type-send"
@@ -309,7 +310,7 @@ export default function ListeningScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={listening ? 'Stop listening' : 'Talk to Remi'}
+          accessibilityLabel={listening ? t.stopListening : t.talk}
           accessibilityState={{ busy }}
           onPress={onMicPress}
           disabled={busy}
@@ -324,7 +325,7 @@ export default function ListeningScreen() {
             <Remi pose="listening" size={46} accessibilityLabel={null} />
           </View>
         </Pressable>
-        <Text style={[styles.status, { color: theme.textMuted }]}>{statusFor(voice.phase, voice.answering)}</Text>
+        <Text style={[styles.status, { color: theme.textMuted }]}>{statusFor(voice.phase, voice.answering, s)}</Text>
 
         <Pressable
           accessibilityRole="button"
@@ -334,7 +335,7 @@ export default function ListeningScreen() {
           testID="type-toggle"
         >
           <Text style={[styles.typeToggleText, { color: theme.primaryText }]}>
-            {typing ? 'Hide keyboard' : 'Type instead'}
+            {typing ? t.hideKeyboard : t.typeInstead}
           </Text>
         </Pressable>
       </View>

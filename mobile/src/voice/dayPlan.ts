@@ -1,3 +1,4 @@
+import { plural, strings } from '@/src/i18n';
 /**
  * Day plan draft: Remi's proposed schedule while the user reviews it.
  *
@@ -203,8 +204,8 @@ export function planToTaskInputs(
 export function planDayLabel(iso: string, timeZone: string, now: Date = new Date()): string {
   const key = dayKey(iso, timeZone);
   const today = dayKey(now, timeZone);
-  if (key === today) return 'Today';
-  if (key === shiftDayKey(today, 1)) return 'Tomorrow';
+  if (key === today) return strings().common.today;
+  if (key === shiftDayKey(today, 1)) return strings().common.tomorrow;
   return formatDay(iso, timeZone);
 }
 
@@ -212,14 +213,15 @@ export function planDayLabel(iso: string, timeZone: string, now: Date = new Date
 export function spokenPlanSummary(draft: DayPlanDraft, timeZone: string): string {
   if (!draft.edited) return draft.summary;
   const items = activeItems(draft);
-  if (items.length === 0) return 'Your plan is empty. Add a task back, or cancel.';
+  const s = strings();
+  if (items.length === 0) return s.voice.planEmpty;
   const first = items[0];
   const last = items.reduce((a, b) => (a.endAt > b.endAt ? a : b));
-  const count = items.length === 1 ? 'one task' : `${items.length} tasks`;
-  return (
-    `Your plan has ${count} from ${formatTime(first.startAt, timeZone)} to ` +
-    `${formatTime(last.endAt, timeZone)}. First, ${first.title}. Should I save it?`
-  );
+  return plural(s.voice.planSummary, items.length, {
+    start: formatTime(first.startAt, timeZone),
+    end: formatTime(last.endAt, timeZone),
+    title: first.title,
+  });
 }
 
 export function totalMinutes(draft: DayPlanDraft): number {

@@ -10,6 +10,7 @@ import { apiClient } from '@/src/api';
 import { ApiError, NetworkError } from '@/src/api/client';
 import type { Task } from '@/src/api/types';
 import { useAuthStore } from '@/src/auth/authStore';
+import { fmt, stringsFor, useLanguage, type Language, type Strings } from '@/src/i18n';
 import { queryClient } from '@/src/query/client';
 import { createTask } from '@/src/tasks/actions';
 import { taskKeys } from '@/src/tasks/keys';
@@ -25,7 +26,6 @@ import {
 import {
   buildReply,
   isWakeOnly,
-  LISTENING_REPLY,
   stripWakePhrase,
   type ProposedTask,
 } from '@/src/voice/replies';
@@ -75,7 +75,8 @@ export type VoiceState = {
 /** The server accepts up to 500 characters of previous context. */
 const MAX_CONTEXT = 500;
 
-const LANGUAGE = 'en-US';
+/** What the phone listens for and speaks: Remi uses the app's language. */
+export const SPEECH_LANGUAGE: Record<Language, string> = { en: 'en-US', ru: 'ru-RU', uz: 'uz-UZ' };
 
 /** How long a pause may last before Remi decides you have finished talking. */
 export const SILENCE_MS = 3000;
@@ -95,32 +96,36 @@ function joinTranscript(...parts: string[]): string {
     .join(' ');
 }
 
-function speechErrorMessage(code: ExpoSpeechRecognitionErrorCode, message: string): string {
+function speechErrorMessage(code: ExpoSpeechRecognitionErrorCode, message: string, s: Strings): string {
   switch (code) {
     case 'no-speech':
     case 'speech-timeout':
-      return 'I didn’t hear anything. Tap me and try again.';
+      return s.voice.heardNothing;
     case 'audio-capture':
-      return 'I can’t reach the microphone. Is another app using it?';
+      return s.voice.noMic;
     case 'network':
-      return 'Speech recognition needs a connection right now. Try again, or type instead.';
+      return s.voice.needConnection;
     case 'language-not-supported':
-      return 'This device can’t recognise English speech yet.';
+      return s.voice.languageMissing;
     case 'busy':
-      return 'The microphone is busy. Try again in a moment.';
+      return s.voice.micBusy;
     default:
-      return message ? `Something went wrong: ${message}` : 'Something went wrong. Try again.';
+      return message ? fmt(s.voice.somethingWrongDetail, { message }) : s.voice.somethingWrong;
   }
 }
 
 export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } = {}) {
   const user = useAuthStore((state) => state.user);
   const timeZone = user?.timezone ?? deviceTimezone();
+  // Remi listens, understands and answers in the app's language.
+  const language = useLanguage((state) => state.language);
+  const s = stringsFor(language);
+  const speechLanguage = SPEECH_LANGUAGE[language];
 
   const [state, setState] = useState<VoiceState>({
     phase: 'idle',
     transcript: '',
-    bubble: LISTENING_REPLY,
+    bubble: s.voice.listening,
     speaking: false,
     proposals: [],
     plan: null,
@@ -162,16 +167,22 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
           resolve();
         };
         update({ speaking: true });
-        speakAsRemi(text, {
-          // Some engines never report the end (for example, no voices installed),
-          // so cap the wait once audio has started; downloads have their own timeout.
-          onStart: () => {
-            timer = setTimeout(finish, Math.max(4000, text.length * 110));
+        speakAsRemi(
+          text,
+          {
+            // Some engines never report the end (for example, no voices installed),
+            // so cap the wait once audio has started; downloads have their own timeout.
+            onStart: () => {
+              timer = setTimeout(finish, Math.max(4000, text.length * 110));
+            },
+            onDone: finish,
           },
-          onDone: finish,
-        });
+          undefined,
+          // The phone's voice must read Russian and Uzbek in that language.
+          language === 'en' ? {} : { language: speechLanguage },
+        );
       }),
-    [update],
+    [language, speechLanguage, update],
   );
 
   const clearTimers = useCallback(() => {
@@ -199,19 +210,19 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     update({
       phase: 'listening',
       transcript: '',
-      bubble: question ?? LISTENING_REPLY,
+      bubble: question ?? s.voice.listening,
       answering: Boolean(question),
     });
     // continuous: the recogniser keeps going through pauses; we decide when the
     // user is done (SILENCE_MS without new words, or a tap on Remi).
     ExpoSpeechRecognitionModule.start({
-      lang: LANGUAGE,
+      lang: speechLanguage,
       interimResults: true,
       continuous: true,
     });
     armSilenceTimer(NO_SPEECH_MS);
     maxTimer.current = setTimeout(() => finishRef.current(), MAX_LISTEN_MS);
-  }, [armSilenceTimer, clearTimers, update]);
+  }, [armSilenceTimer, clearTimers, s, speechLanguage, update]);
 
   const listen = useCallback(async () => {
     stopSpeaking();
@@ -220,59 +231,54 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     update({ proposals: [], plan: null, errorKind: null, transcript: '' });
 
     if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
-      const bubble = 'Speech recognition isn’t available here. Try Chrome, or type instead.';
-      update({ phase: 'error', errorKind: 'unavailable', bubble });
+      update({ phase: 'error', errorKind: 'unavailable', bubble: s.voice.unavailable });
       return;
     }
     const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!permission.granted) {
-      update({
-        phase: 'error',
-        errorKind: 'denied',
-        bubble: 'I need microphone access to hear you. Turn it on in settings, or type instead.',
-      });
+      update({ phase: 'error', errorKind: 'denied', bubble: s.voice.needMic });
       return;
     }
 
-    update({ phase: 'greeting', bubble: LISTENING_REPLY });
-    await say(LISTENING_REPLY);
+    update({ phase: 'greeting', bubble: s.voice.listening });
+    await say(s.voice.listening);
     if (phaseRef.current === 'greeting') {
       startRecognition();
     }
-  }, [say, startRecognition, update]);
+  }, [s, say, startRecognition, update]);
 
   /** Handles one finished utterance (spoken or typed). */
   const handleUtterance = useCallback(
     async (raw: string) => {
       const text = raw.trim();
       if (!text) {
-        update({ phase: 'idle', bubble: 'I didn’t hear anything. Tap me and try again.' });
+        update({ phase: 'idle', bubble: s.voice.heardNothing });
         return;
       }
 
       // "Hey Remi" on its own: answer and keep listening.
       if (isWakeOnly(text)) {
-        update({ phase: 'greeting', bubble: LISTENING_REPLY, transcript: text });
-        await say(LISTENING_REPLY);
+        update({ phase: 'greeting', bubble: s.voice.listening, transcript: text });
+        await say(s.voice.listening);
         if (phaseRef.current === 'greeting') startRecognition();
         return;
       }
 
       const request = stripWakePhrase(text);
       const previous = followUp.current;
-      update({ phase: 'thinking', transcript: text, bubble: 'Let me think…', answering: false });
+      update({ phase: 'thinking', transcript: text, bubble: s.voice.thinking, answering: false });
       try {
-        const interpretation = await apiClient.interpret(request, timeZone, new Date(), previous);
+        const interpretation = await apiClient.interpret(request, timeZone, new Date(), previous, language);
         const tasks = queryClient.getQueryData<Task[]>(taskKeys.all) ?? [];
         // The saved utterance is the whole exchange ("remind me at 5" + "call mom").
         const utterance = previous ? `${previous} ${request}` : request;
-        const reply = buildReply(interpretation, utterance, { tasks, timeZone });
+        const reply = buildReply(interpretation, utterance, { tasks, timeZone, strings: s });
         followUp.current = reply.expectsAnswer ? utterance.slice(-MAX_CONTEXT) : null;
         if (reply.plan) {
           planSource.current = { utterance, confidence: interpretation.confidence };
           update({
             phase: 'confirm',
-            bubble: 'Here’s your plan. Tweak it, then save.',
+            bubble: s.voice.planReady,
             proposals: [],
             plan: reply.plan,
           });
@@ -298,15 +304,15 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       } catch (error) {
         const bubble =
           error instanceof NetworkError
-            ? 'I can’t reach the server right now. Try again in a moment.'
+            ? s.voice.noServer
             : error instanceof ApiError
-              ? `I couldn’t understand that: ${error.detail}`
-              : 'Something went wrong. Try again.';
+              ? fmt(s.voice.couldNotUnderstand, { detail: error.detail })
+              : s.voice.somethingWrong;
         update({ phase: 'error', errorKind: 'failed', bubble });
         await say(bubble);
       }
     },
-    [say, startRecognition, timeZone, update],
+    [language, s, say, startRecognition, timeZone, update],
   );
 
   const heardSoFar = () => joinTranscript(finalText.current, interimText.current);
@@ -345,11 +351,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
       handled.current = true;
       clearTimers();
-      update({
-        phase: 'error',
-        errorKind: 'denied',
-        bubble: 'I need microphone access to hear you. Turn it on in settings, or type instead.',
-      });
+      update({ phase: 'error', errorKind: 'denied', bubble: s.voice.needMic });
       return;
     }
     if ((event.error === 'no-speech' || event.error === 'speech-timeout') && heardSoFar()) {
@@ -358,7 +360,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     }
     handled.current = true;
     clearTimers();
-    update({ phase: 'error', errorKind: 'failed', bubble: speechErrorMessage(event.error, event.message) });
+    update({ phase: 'error', errorKind: 'failed', bubble: speechErrorMessage(event.error, event.message, s) });
   });
 
   useSpeechRecognitionEvent('end', () => {
@@ -402,28 +404,28 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       try {
         await createTask(pending[index].input);
       } catch (error) {
-        const bubble = error instanceof ApiError ? error.detail : 'I couldn’t save that. Try again.';
+        const bubble = error instanceof ApiError ? error.detail : s.voice.couldNotSave;
         update({ phase: 'confirm', bubble, proposals: pending.slice(index) });
         return;
       }
     }
     followUp.current = null;
-    const done = pending.length === 1 ? 'Saved! I’ll remind you.' : `Saved all ${pending.length}! I’ll remind you.`;
+    const done = pending.length === 1 ? s.voice.saved : fmt(s.voice.savedAll, { count: pending.length });
     update({ phase: 'saved', proposals: [], bubble: done });
     await say(done);
-  }, [say, state.proposals, update]);
+  }, [s, say, state.proposals, update]);
 
   /** Drops one task from a multi-task card before confirming. */
   const removeProposal = useCallback(
     (index: number) => {
       const rest = state.proposals.filter((_, i) => i !== index);
       if (rest.length === 0) {
-        update({ phase: 'idle', proposals: [], bubble: 'Okay, nothing to save.' });
+        update({ phase: 'idle', proposals: [], bubble: s.voice.nothingToSave });
       } else {
         update({ proposals: rest });
       }
     },
-    [state.proposals, update],
+    [s, state.proposals, update],
   );
 
   /** Applies one edit to the plan; Remi stops reading the now-outdated summary. */
@@ -469,7 +471,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     const source = planSource.current ?? { utterance: '', confidence: 1 };
     const inputs = planToTaskInputs(plan, source.utterance, source.confidence);
     if (inputs.length === 0) {
-      update({ bubble: 'Your plan is empty. Add a task back, or cancel.' });
+      update({ bubble: s.voice.planEmpty });
       return false;
     }
     stopSpeaking();
@@ -481,7 +483,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       } catch (error) {
         // Keep what wasn't saved on the card so the user can retry.
         const saved = new Set(included.slice(0, index).map((item) => item.key));
-        const bubble = error instanceof ApiError ? error.detail : 'I couldn’t save the plan. Try again.';
+        const bubble = error instanceof ApiError ? error.detail : s.voice.couldNotSavePlan;
         update({
           phase: 'confirm',
           bubble,
@@ -492,11 +494,11 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     }
     followUp.current = null;
     planSource.current = null;
-    const done = inputs.length === 1 ? 'Saved! I’ll remind you.' : `Saved your plan: ${inputs.length} tasks.`;
+    const done = inputs.length === 1 ? s.voice.saved : fmt(s.voice.savedPlan, { count: inputs.length });
     update({ phase: 'saved', plan: null, bubble: done });
     if (!useVoicePrefs.getState().planReadoutMuted) await say(done);
     return true;
-  }, [say, state.plan, update]);
+  }, [s, say, state.plan, update]);
 
   useEffect(() => {
     mounted.current = true;

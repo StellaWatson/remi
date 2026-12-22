@@ -8,13 +8,19 @@ import type {
   Task,
   TaskCreateInput,
 } from '@/src/api/types';
+import { fmt, plural, strings, type Strings } from '@/src/i18n';
 import { dayKey, formatDay, formatTime, shiftDayKey } from '@/src/utils/dates';
 import { fromDayPlan, type DayPlanDraft } from '@/src/voice/dayPlan';
 import { formatDuration } from '@/src/voice/formatDuration';
 
 export { formatDuration };
 
-/** The short line Remi says (and shows) when it starts listening. */
+/** The short line Remi says (and shows) when it starts listening, in the app's language. */
+export function listeningReply(): string {
+  return strings().voice.listening;
+}
+
+/** English version, kept for callers that don't care about the language. */
 export const LISTENING_REPLY = 'Remi is listening';
 
 // "hey remi", "hi remy", "ok remi", "remi," ... at the start of the utterance.
@@ -30,18 +36,18 @@ export function isWakeOnly(text: string): boolean {
   return text.trim().length > 0 && stripWakePhrase(text).length === 0;
 }
 
-/** "today at 5:00 PM", "tomorrow at 9:00 AM", "on Fri, Dec 18 at 3:00 PM" */
-export function spokenWhen(iso: string, timeZone: string, now: Date = new Date()): string {
+/** "today at 5:00 PM", "tomorrow at 9:00 AM", "on Fri, Dec 18 at 3:00 PM" (in the app's language) */
+export function spokenWhen(iso: string, timeZone: string, now: Date = new Date(), s: Strings = strings()): string {
   const key = dayKey(iso, timeZone);
   const today = dayKey(now, timeZone);
   const time = formatTime(iso, timeZone);
   if (key === today) {
-    return `today at ${time}`;
+    return fmt(s.voice.todayAt, { time });
   }
   if (key === shiftDayKey(today, 1)) {
-    return `tomorrow at ${time}`;
+    return fmt(s.voice.tomorrowAt, { time });
   }
-  return `on ${formatDay(iso, timeZone)} at ${time}`;
+  return fmt(s.voice.dayAt, { day: formatDay(iso, timeZone), time });
 }
 
 function capitalize(text: string): string {
@@ -82,16 +88,18 @@ function toProposal(
   confidence: number,
   timeZone: string,
   now: Date,
+  s: Strings,
 ): ProposedTask {
   const title = capitalize(task.title);
   const duration = formatDuration(task.duration_minutes);
   const category = task.category ?? null;
-  const notes = [task.notes, duration ? `Takes about ${duration}.` : null].filter(Boolean).join(' ');
+  const notes = [task.notes, duration ? fmt(s.voice.takesAbout, { duration }) : null].filter(Boolean).join(' ');
   return {
     title,
-    when: task.due_at ? spokenWhen(task.due_at, timeZone, now) : null,
+    when: task.due_at ? spokenWhen(task.due_at, timeZone, now, s) : null,
     duration,
-    category,
+    // Shown on the card in the app's language; the saved category stays the key.
+    category: category ? (s.categories[category as keyof Strings['categories']] ?? category) : null,
     input: {
       title,
       notes: notes || null,
@@ -111,41 +119,44 @@ function manyTasksReply(
   utterance: string,
   timeZone: string,
   now: Date,
+  s: Strings,
 ): RemiReply | null {
   const tasks = interpretation.tasks ?? [];
   if (tasks.length === 0) return null;
   const proposals = tasks.map((task) =>
-    toProposal(task, utterance, interpretation.confidence, timeZone, now),
+    toProposal(task, utterance, interpretation.confidence, timeZone, now, s),
   );
   const spoken = proposals
     .slice(0, 5)
-    .map((p) => (p.input.due_at ? `${p.title} at ${formatTime(p.input.due_at, timeZone)}` : p.title));
-  const extra = proposals.length > spoken.length ? `, plus ${proposals.length - spoken.length} more` : '';
-  const intro = interpretation.organized
-    ? `I planned ${proposals.length} tasks, hardest first while your energy is highest: `
-    : `Got it, ${proposals.length} tasks: `;
+    .map((p) =>
+      p.input.due_at ? fmt(s.voice.itemAt, { title: p.title, time: formatTime(p.input.due_at, timeZone) }) : p.title,
+    );
+  const extra =
+    proposals.length > spoken.length ? fmt(s.voice.plusMore, { count: proposals.length - spoken.length }) : '';
+  const intro = plural(interpretation.organized ? s.voice.plannedMany : s.voice.gotMany, proposals.length);
   return {
-    say: `${intro}${joinNatural(spoken)}${extra}. Should I save them?`,
+    say: intro + fmt(s.voice.saveThem, { list: joinNatural(spoken, s), extra }),
     proposals,
     expectsAnswer: false,
   };
 }
 
-function joinNatural(items: string[]): string {
+function joinNatural(items: string[], s: Strings): string {
   if (items.length <= 1) {
     return items.join('');
   }
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return `${items.slice(0, -1).join(', ')}${s.voice.and}${items[items.length - 1]}`;
 }
 
 function agendaReply(
   interpretation: AssistantInterpretation,
   tasks: Task[],
   timeZone: string,
+  s: Strings,
 ): string {
   const range = interpretation.agenda_query;
   if (!range) {
-    return 'Which day should I check?';
+    return s.voice.whichDay;
   }
   const from = new Date(range.from_utc).getTime();
   const to = new Date(range.to_utc).getTime();
@@ -158,12 +169,13 @@ function agendaReply(
     .sort((a, b) => a.due_at_utc!.localeCompare(b.due_at_utc!));
 
   if (due.length === 0) {
-    return 'Nothing on your list for then. You’re all clear!';
+    return s.voice.allClear;
   }
-  const shown = due.slice(0, 5).map((task) => `${task.title} at ${formatTime(task.due_at_utc!, timeZone)}`);
-  const extra = due.length > shown.length ? `, plus ${due.length - shown.length} more` : '';
-  const count = due.length === 1 ? 'one thing' : `${due.length} things`;
-  return `You have ${count}: ${joinNatural(shown)}${extra}.`;
+  const shown = due
+    .slice(0, 5)
+    .map((task) => fmt(s.voice.itemAt, { title: task.title, time: formatTime(task.due_at_utc!, timeZone) }));
+  const extra = due.length > shown.length ? fmt(s.voice.plusMore, { count: due.length - shown.length }) : '';
+  return plural(s.voice.youHave, due.length, { list: joinNatural(shown, s), extra });
 }
 
 /**
@@ -173,10 +185,12 @@ function agendaReply(
 export function buildReply(
   interpretation: AssistantInterpretation,
   utterance: string,
-  context: { tasks: Task[]; timeZone: string; now?: Date },
+  context: { tasks: Task[]; timeZone: string; now?: Date; strings?: Strings },
 ): RemiReply {
   const now = context.now ?? new Date();
   const { timeZone } = context;
+  // Remi answers in the language he listened in (the app's language).
+  const s = context.strings ?? strings();
 
   switch (interpretation.intent) {
     case 'create_task': {
@@ -184,10 +198,10 @@ export function buildReply(
       if (!task) {
         break;
       }
-      const proposal = toProposal(task, utterance, interpretation.confidence, timeZone, now);
+      const proposal = toProposal(task, utterance, interpretation.confidence, timeZone, now, s);
       const { title, when } = proposal;
       return {
-        say: when ? `Got it. ${title}, ${when}. Should I save it?` : `Got it. ${title}. Should I save it?`,
+        say: when ? fmt(s.voice.gotItWhen, { title, when }) : fmt(s.voice.gotIt, { title }),
         proposals: [proposal],
         expectsAnswer: false,
       };
@@ -197,7 +211,7 @@ export function buildReply(
       if (dayPlan && dayPlan.blocks.length > 0) {
         return { say: dayPlan.summary_spoken, proposals: [], expectsAnswer: false, plan: fromDayPlan(dayPlan) };
       }
-      const reply = manyTasksReply(interpretation, utterance, timeZone, now);
+      const reply = manyTasksReply(interpretation, utterance, timeZone, now, s);
       if (reply) return reply;
       break;
     }
@@ -207,9 +221,9 @@ export function buildReply(
         break;
       }
       const title = capitalize(event.title);
-      const when = spokenWhen(event.start, timeZone, now);
+      const when = spokenWhen(event.start, timeZone, now, s);
       return {
-        say: `Google Calendar isn’t connected yet, so I can save ${title} ${when} as a reminder. Should I?`,
+        say: fmt(s.voice.calendarNotConnected, { title, when }),
         expectsAnswer: false,
         proposals: [
           {
@@ -219,7 +233,7 @@ export function buildReply(
             category: null,
             input: {
               title,
-              notes: event.location ? `Location: ${event.location}` : null,
+              notes: event.location ? fmt(s.voice.location, { location: event.location }) : null,
               due_at: event.start,
               source: 'voice',
               original_utterance: utterance,
@@ -231,14 +245,14 @@ export function buildReply(
     }
     case 'query_agenda':
       return {
-        say: agendaReply(interpretation, context.tasks, timeZone),
+        say: agendaReply(interpretation, context.tasks, timeZone, s),
         proposals: [],
         expectsAnswer: false,
       };
     case 'complete':
     case 'snooze':
       return {
-        say: 'I can’t do that by voice yet. Open the reminder in your list to change it.',
+        say: s.voice.cantYet,
         proposals: [],
         expectsAnswer: false,
       };
@@ -247,9 +261,7 @@ export function buildReply(
   }
 
   return {
-    say:
-      interpretation.clarifying_question ??
-      'Sorry, I didn’t catch that. Try “remind me to call mom at 5 PM”.',
+    say: interpretation.clarifying_question ?? s.voice.notCaught,
     proposals: [],
     // Remi asked something (or didn't understand): listen for the answer.
     expectsAnswer: true,

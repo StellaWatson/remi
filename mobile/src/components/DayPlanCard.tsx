@@ -1,7 +1,6 @@
 import { Icon } from '@ant-design/react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { CognitiveLoad } from '@/src/api/types';
 import { Button } from '@/src/components/ui/Button';
 import { fonts, radius, sage, spacing, useTheme } from '@/src/theme';
 import { dayKey, formatTime } from '@/src/utils/dates';
@@ -16,13 +15,12 @@ import {
   type DayPlanDraft,
   type PlanItem,
 } from '@/src/voice/dayPlan';
+import { fmt, plural, useStrings, type Strings } from '@/src/i18n';
 import { formatDuration } from '@/src/voice/formatDuration';
 
-const LOAD_LABEL: Record<CognitiveLoad, string> = {
-  high: 'High focus',
-  medium: 'Steady',
-  low: 'Light',
-};
+function categoryLabel(category: string, s: Strings): string {
+  return s.categories[category as keyof Strings['categories']] ?? category;
+}
 
 type Props = {
   plan: DayPlanDraft;
@@ -58,6 +56,8 @@ export function DayPlanCard({
   onSave,
 }: Props) {
   const theme = useTheme();
+  const s = useStrings();
+  const t = s.plan;
   const active = activeItems(plan);
   const first = active[0] ?? plan.items[0];
   const last = active.reduce<PlanItem | null>((a, b) => (!a || b.endAt > a.endAt ? b : a), null);
@@ -66,7 +66,7 @@ export function DayPlanCard({
   // Non-breaking spaces keep "9:00 AM" together when the line wraps.
   const time = (iso: string) => formatTime(iso, timeZone).replace(/\s/g, '\u00A0');
   const range = first && last ? `${time(first.startAt)} – ${time(last.endAt)}` : '';
-  const count = active.length === 1 ? '1 task' : `${active.length} tasks`;
+  const count = plural(t.tasks, active.length);
   const total = formatDuration(totalMinutes(plan));
 
   return (
@@ -76,7 +76,7 @@ export function DayPlanCard({
     >
       <View style={styles.header}>
         <View style={styles.flex}>
-          <Text style={[styles.label, { color: theme.textSubtle }]}>Proposed day plan</Text>
+          <Text style={[styles.label, { color: theme.textSubtle }]}>{t.proposed}</Text>
           <Text style={[styles.heading, { color: theme.text }]} testID="plan-day">
             {dayLabel}
           </Text>
@@ -87,18 +87,18 @@ export function DayPlanCard({
         <View style={styles.speechControls}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={speaking ? 'Stop reading the plan' : 'Read the plan aloud'}
+            accessibilityLabel={speaking ? t.stopReading : t.readAloud}
             onPress={onReadout}
             disabled={saving}
             style={[styles.readButton, { backgroundColor: sage.bar }]}
             testID="plan-readout"
           >
             <Icon name={speaking ? 'pause-circle' : 'sound'} size={16} color={sage.bubble} />
-            <Text style={styles.readText}>{speaking ? 'Stop' : 'Read'}</Text>
+            <Text style={styles.readText}>{speaking ? t.stop : t.read}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="switch"
-            accessibilityLabel="Read plans aloud automatically"
+            accessibilityLabel={t.autoRead}
             accessibilityState={{ checked: !muted }}
             onPress={onToggleMute}
             hitSlop={4}
@@ -149,11 +149,11 @@ export function DayPlanCard({
 
       <View style={styles.actions}>
         <View style={styles.flex}>
-          <Button title="Cancel" variant="secondary" onPress={onCancel} disabled={saving} />
+          <Button title={t.cancel} variant="secondary" onPress={onCancel} disabled={saving} />
         </View>
         <View style={styles.flex}>
           <Button
-            title={active.length > 1 ? `Save plan (${active.length})` : 'Save plan'}
+            title={active.length > 1 ? fmt(t.saveCount, { count: active.length }) : t.save}
             onPress={onSave}
             loading={saving}
             disabled={active.length === 0}
@@ -188,6 +188,8 @@ function PlanRow({
   onToggle,
 }: RowProps) {
   const theme = useTheme();
+  const s = useStrings();
+  const t = s.plan;
   const duration = formatDuration(item.minutes) ?? '';
   const loadStyle =
     item.load === 'high'
@@ -204,7 +206,7 @@ function PlanRow({
       <View style={styles.rowTop}>
         <View style={styles.timeCol}>
           {item.skipped ? (
-            <Text style={[styles.time, { color: theme.textSubtle }]}>Skipped</Text>
+            <Text style={[styles.time, { color: theme.textSubtle }]}>{t.skipped}</Text>
           ) : (
             <>
               {dayPrefix ? <Text style={[styles.timeDay, { color: theme.textSubtle }]}>{dayPrefix}</Text> : null}
@@ -224,15 +226,15 @@ function PlanRow({
             {item.title}
           </Text>
           <View style={styles.badges}>
-            <Text style={[styles.badge, loadStyle]}>{LOAD_LABEL[item.load]}</Text>
+            <Text style={[styles.badge, loadStyle]}>{t[item.load]}</Text>
             {item.category ? (
               <Text style={[styles.badge, styles.badgeOutline, { color: theme.primaryText, borderColor: theme.border }]}>
-                {item.category}
+                {categoryLabel(item.category, s)}
               </Text>
             ) : null}
             {item.fixed ? (
               <Text style={[styles.badge, styles.badgeOutline, { color: theme.textMuted, borderColor: theme.border }]}>
-                Your time
+                {t.yourTime}
               </Text>
             ) : null}
           </View>
@@ -240,7 +242,7 @@ function PlanRow({
             {duration}
             {item.estimated ? (
               <Text style={{ color: theme.event }} testID="plan-estimated">
-                {'  · estimated'}
+                {`  · ${t.estimated}`}
               </Text>
             ) : null}
           </Text>
@@ -254,8 +256,8 @@ function PlanRow({
         {item.skipped ? (
           <ControlButton
             icon="undo"
-            label={`Add ${item.title} back to the plan`}
-            text="Add back"
+            label={fmt(t.addBackLabel, { title: item.title })}
+            text={t.addBack}
             onPress={() => onToggle(item.key)}
             disabled={disabled}
             testID="plan-restore"
@@ -264,14 +266,14 @@ function PlanRow({
           <>
             <ControlButton
               icon="minus"
-              label={`Shorten ${item.title} by ${DURATION_STEP} minutes`}
+              label={fmt(t.shorten, { title: item.title, minutes: DURATION_STEP })}
               onPress={() => onAdjust(item.key, -DURATION_STEP)}
               disabled={disabled || item.minutes <= MIN_MINUTES}
               testID="plan-shorter"
             />
             <ControlButton
               icon="plus"
-              label={`Lengthen ${item.title} by ${DURATION_STEP} minutes`}
+              label={fmt(t.lengthen, { title: item.title, minutes: DURATION_STEP })}
               onPress={() => onAdjust(item.key, DURATION_STEP)}
               disabled={disabled || item.minutes >= MAX_MINUTES}
               testID="plan-longer"
@@ -279,21 +281,21 @@ function PlanRow({
             <View style={styles.flex} />
             <ControlButton
               icon="up"
-              label={`Move ${item.title} earlier`}
+              label={fmt(t.earlier, { title: item.title })}
               onPress={() => onMove(item.key, -1)}
               disabled={disabled || !canMoveUp}
               testID="plan-up"
             />
             <ControlButton
               icon="down"
-              label={`Move ${item.title} later`}
+              label={fmt(t.later, { title: item.title })}
               onPress={() => onMove(item.key, 1)}
               disabled={disabled || !canMoveDown}
               testID="plan-down"
             />
             <ControlButton
               icon="delete"
-              label={`Remove ${item.title} from the plan`}
+              label={fmt(t.removeLabel, { title: item.title })}
               onPress={() => onToggle(item.key)}
               disabled={disabled}
               testID="plan-skip"
