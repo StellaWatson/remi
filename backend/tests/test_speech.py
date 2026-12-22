@@ -100,3 +100,33 @@ def test_birthday_occasions_use_their_own_voice(client, headers, fake) -> None:
     assert fake.occasions == ["birthday_simple", "birthday_party", "birthday_cake"]
     bad = client.post("/api/v1/speech", headers=headers, json={"text": "Hi", "occasion": "wedding"})
     assert bad.status_code == 422
+
+
+class _QuotaError(Exception):
+    code = 429
+
+
+def test_used_up_quota_pauses_gemini_and_fails_fast(monkeypatch) -> None:
+    """A 429 isn't retried, and later requests don't call Gemini until the pause ends."""
+    from app.speech import provider as module
+
+    calls = []
+
+    class FakeInteractions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            raise _QuotaError("429 RESOURCE_EXHAUSTED")
+
+    gemini = module.GeminiTTSProvider(api_key="test-key", model="tts-model")
+    gemini._client = type("C", (), {"interactions": FakeInteractions()})()
+    monkeypatch.setattr(module.GeminiTTSProvider, "paused_until", 0.0)
+
+    with pytest.raises(TTSError):
+        gemini.synthesize("Happy birthday!", "woman_cheerful")
+    with pytest.raises(TTSError, match="paused"):
+        gemini.synthesize("Happy birthday!", "woman_cheerful")
+    assert len(calls) == 1
+
+    monkeypatch.setattr(module.GeminiTTSProvider, "paused_until", 0.0)
+    assert module.is_quota_error(_QuotaError())
+    assert not module.is_quota_error(ValueError("bad shape"))

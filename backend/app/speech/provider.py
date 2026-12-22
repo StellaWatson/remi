@@ -7,6 +7,7 @@ interpreted, so it cannot trigger actions.
 
 import base64
 import logging
+import time
 from typing import Literal, Protocol
 
 from app.config import get_settings
@@ -60,8 +61,16 @@ class TTSProvider(Protocol):
         ...
 
 
+# After Gemini says the speech quota is used up, don't ask again for this long:
+# every request would fail anyway, and the app falls back to the phone's voice.
+QUOTA_PAUSE_SECONDS = 10 * 60
+
+
 class GeminiTTSProvider:
     """Gemini text-to-speech through the Interactions API (google-genai >= 2.25)."""
+
+    # Shared by all instances (a new one is made per request).
+    paused_until: float = 0.0
 
     def __init__(self, api_key: str, model: str, timeout_seconds: float = 20.0) -> None:
         from google import genai
@@ -69,12 +78,20 @@ class GeminiTTSProvider:
         # TTS models are served on v1beta only (v1 returns 404).
         self._client = genai.Client(
             api_key=api_key,
-            http_options={"api_version": "v1beta", "timeout": int(timeout_seconds * 1000)},
+            http_options={
+                "api_version": "v1beta",
+                "timeout": int(timeout_seconds * 1000),
+                # The SDK retries 429s for up to a minute; a used-up quota stays used
+                # up, so only retry a brief outage, once.
+                "retry_options": {"attempts": 1, "http_status_codes": [503]},
+            },
         )
         self.model = model
 
     def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
         name, style = OCCASION_VOICES[occasion] if occasion else VOICES[voice]
+        if time.monotonic() < GeminiTTSProvider.paused_until:
+            raise TTSError("speech quota used up; paused")
         try:
             interaction = self._client.interactions.create(
                 model=self.model,
@@ -91,10 +108,19 @@ class GeminiTTSProvider:
             )
             audio = base64.b64decode(interaction.output_audio.data)
         except Exception as exc:  # network, auth, quota, unexpected shape
+            if is_quota_error(exc):
+                GeminiTTSProvider.paused_until = time.monotonic() + QUOTA_PAUSE_SECONDS
+                logger.warning("speech_quota_used_up pause_seconds=%s", QUOTA_PAUSE_SECONDS)
             raise TTSError(f"{type(exc).__name__}: speech generation failed") from exc
         if not audio.startswith(b"RIFF"):
             raise TTSError("speech was not a WAV file")
         return audio
+
+
+def is_quota_error(exc: Exception) -> bool:
+    """True for Gemini's 429 / RESOURCE_EXHAUSTED answers."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    return code == 429 or "RESOURCE_EXHAUSTED" in str(exc) or "429" in str(exc)
 
 
 class FakeTTSProvider:
