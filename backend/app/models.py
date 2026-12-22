@@ -334,3 +334,17 @@ class PaymentTransaction(Base):
     create_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     perform_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     cancel_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
+class LivePing(Base):
+    """A tiny table for the Neon Realtime live-query demo (``realtime/live-demo.mjs``).
+
+    Realtime needs a stable replica identity, which the primary key gives. Holds no
+    personal data.
+    """
+
+    __tablename__ = "live_pings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    message: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
