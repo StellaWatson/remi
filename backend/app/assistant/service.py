@@ -44,7 +44,7 @@ def _with_day_plan(result: InterpretResponse, request: InterpretRequest) -> Inte
     """Adds a proposed schedule to a multi-task result that has none (LLM answers)."""
     if result.intent != "create_tasks" or not result.tasks or result.day_plan is not None:
         return result
-    plan = build_day_plan(result.tasks, request.timezone, request.now)
+    plan = build_day_plan(result.tasks, request.timezone, request.now, request.language)
     return result.model_copy(update={"day_plan": plan})
 
 

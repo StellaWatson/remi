@@ -102,6 +102,7 @@ class GeminiProvider:
             timezone=request.timezone,
             now_iso=request.now.isoformat(),
             json_schema=LLMIntent.model_json_schema(),
+            language=request.language,
         )
         config = self._types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,

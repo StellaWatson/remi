@@ -15,6 +15,7 @@ from dateutil.relativedelta import relativedelta
 
 from app.assistant.categories import subject_category
 from app.assistant.day_plan import build_day_plan, organized_tasks
+from app.assistant.multilingual import is_question, question, to_english, understood_command
 from app.assistant.schemas import (
     MAX_TASKS_PER_UTTERANCE,
     AgendaPayload,
@@ -36,7 +37,6 @@ AGENDA_CONFIDENCE = 0.92
 AGENDA_DEFAULT_CONFIDENCE = 0.8
 UNKNOWN_CONFIDENCE = 0.2
 MULTI_CONFIDENCE = 0.85
-NO_TITLE_QUESTION = "What should I remind you about?"
 
 _WEEKDAYS = {
     "monday": 0,
@@ -72,6 +72,13 @@ _AGENDA_PATTERNS = (
         re.I,
     ),
     re.compile(r"\bwhat does my (?:day|schedule) look like\b", re.I),
+    # Russian and Uzbek put the day first: "завтра что у меня", "bugun nima bor".
+    re.compile(
+        r"\b(?:today|tomorrow|tonight|day\s+after\s+tomorrow|this\s+week|next\s+week|"
+        r"this\s+weekend|this\s+month)\b.*\bwhat do i have\b",
+        re.I,
+    ),
+    re.compile(r"^what do i have\s*\??$", re.I),
     re.compile(r"\bhow does my (?:day|schedule) look\b", re.I),
 )
 
@@ -624,10 +631,17 @@ def _parse_datetime(
     return _DateResult(date_local.astimezone(UTC), None, ambiguous)
 
 
+_DAY_AFTER_TOMORROW = re.compile(r"\bday\s+after\s+tomorrow\b", re.I)
+
+
 def _search_date_local(
     text: str, timezone: str, local_now: datetime
 ) -> datetime | None:
     """Find the best date substring in text and return it in the user's timezone."""
+    if _DAY_AFTER_TOMORROW.search(text):
+        # dateparser finds only "tomorrow" in it.
+        day = (local_now + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return day
     try:
         matches = search_dates(
             text,
@@ -936,7 +950,7 @@ def _parse_many(compact: str, request: InterpretRequest) -> InterpretResponse | 
         return None
     found = found[:MAX_TASKS_PER_UTTERANCE]
     # Planned from what the user said, before any guessed durations are filled in.
-    plan = build_day_plan(found, request.timezone, request.now)
+    plan = build_day_plan(found, request.timezone, request.now, request.language)
     if organize:
         found = organized_tasks(found, plan)
     return InterpretResponse(
@@ -968,8 +982,14 @@ def strip_speech_fillers(text: str) -> str:
 
 
 def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
-    """Interpret an utterance deterministically, without any network access."""
-    text = strip_speech_fillers(request.text)
+    """Interpret an utterance deterministically, without any network access.
+
+    Russian and Uzbek are first rewritten into the English phrases these rules
+    read (see ``app.assistant.multilingual``); Remi's questions come back in the
+    user's language.
+    """
+    language = request.language
+    text = strip_speech_fillers(to_english(request.text, language))
     compact = re.sub(r"\s{2,}", " ", text.strip())
 
     if _has_agenda_intent(compact):
@@ -995,7 +1015,7 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             confidence=VAGUE_CONFIDENCE,
             parser_source="rules",
             task_action=TaskActionPayload(),
-            clarifying_question="How long should I snooze it for?",
+            clarifying_question=question("snooze_how_long", language),
         )
 
     complete_target = _parse_complete_target(compact)
@@ -1016,7 +1036,7 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             confidence=VAGUE_CONFIDENCE,
             parser_source="rules",
             task_action=TaskActionPayload(),
-            clarifying_question="Which reminder should I mark as done?",
+            clarifying_question=question("which_done", language),
         )
 
     many = _parse_many(compact, request)
@@ -1039,7 +1059,7 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
                 intent="unknown",
                 confidence=VAGUE_CONFIDENCE,
                 parser_source="rules",
-                clarifying_question="What should I put on your calendar?",
+                clarifying_question=question("calendar_what", language),
             )
         start = due_at
         if start is None:
@@ -1053,7 +1073,7 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
                     end=request.now + DEFAULT_EVENT_DURATION,
                     timezone=request.timezone,
                 ),
-                clarifying_question="When should I put this on your calendar?",
+                clarifying_question=question("calendar_when", language),
             )
         return InterpretResponse(
             intent="create_event",
@@ -1082,6 +1102,14 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             and not compact.rstrip().endswith("?")
             and _starts_item(compact)
         )
+        # Russian and Uzbek verbs are not in the English list above: a time plus
+        # something to do ("завтра в 5 позвонить маме") is a to-do.
+        or (
+            language != "en"
+            and due_at is not None
+            and not compact.rstrip().endswith("?")
+            and not is_question(request.text, language)
+        )
     )
     if looks_like_task and not title:
         # "Remind me tomorrow at 5" says when, but not what.
@@ -1089,17 +1117,20 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
             intent="unknown",
             confidence=VAGUE_CONFIDENCE,
             parser_source="rules",
-            clarifying_question=NO_TITLE_QUESTION,
+            clarifying_question=question("no_title", language),
         )
     if looks_like_task:
         needs_time = due_at is None
-        is_vague = needs_time or vague or date_result.ambiguous
+        # Russian/Uzbek without a verb the rewrite knows: the title is a guess,
+        # so let the LLM (when there is one) read the original words.
+        guessed = language != "en" and not understood_command(compact)
+        is_vague = needs_time or vague or date_result.ambiguous or guessed
         confidence = VAGUE_CONFIDENCE if is_vague else CLEAR_CONFIDENCE
         clarifying = None
         if date_result.ambiguous:
-            clarifying = "Which date did you mean? Please say the month and day."
+            clarifying = question("which_date", language)
         elif needs_time:
-            clarifying = "When should I remind you?"
+            clarifying = question("when", language)
         return InterpretResponse(
             intent="create_task",
             confidence=confidence,
@@ -1117,7 +1148,5 @@ def parse_with_rules(request: InterpretRequest) -> InterpretResponse:
         intent="unknown",
         confidence=UNKNOWN_CONFIDENCE,
         parser_source="rules",
-        clarifying_question=(
-            "I did not catch a reminder or calendar request. Could you say it again?"
-        ),
+        clarifying_question=question("not_caught", language),
     )

@@ -51,6 +51,10 @@ class InterpretRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=MAX_UTTERANCE_LENGTH)
     timezone: str = Field(..., max_length=64)
     now: datetime = Field(..., description="Timezone-aware reference timestamp")
+    language: Literal["en", "ru", "uz"] = Field(
+        default="en",
+        description="The app's language: Remi listened in it and answers in it.",
+    )
     previous_text: str | None = Field(
         default=None,
         max_length=MAX_UTTERANCE_LENGTH,
