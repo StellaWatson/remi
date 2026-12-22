@@ -280,6 +280,7 @@ class WardrobeOut(BaseModel):
 
 SurpriseLanguage = Literal["uz", "ru", "en"]
 SurpriseStyle = Literal["simple", "party", "cake"]
+RemiVoice = Literal["woman_cheerful", "woman_normal", "man_cheerful", "man_normal"]
 
 
 def _clean_text(value: str) -> str:
@@ -340,6 +341,8 @@ class SurpriseCreate(BaseModel):
     wish: str = Field(..., min_length=1, max_length=200)
     style: SurpriseStyle = "simple"
     language: SurpriseLanguage = "uz"
+    # The Remi voice the sender picked in the app; the friend hears it.
+    voice: RemiVoice = "woman_cheerful"
 
     @field_validator("wish")
     @classmethod
@@ -357,6 +360,7 @@ class SurpriseOut(BaseModel):
     wish: str
     style: str
     language: str
+    voice: str
     play_count: int
     thank_text: str | None
     thanked_at: datetime | None
@@ -408,6 +412,7 @@ class OrderCreate(BaseModel):
     style: Literal["party", "cake"] | None = None
     wish: str | None = Field(default=None, min_length=1, max_length=200)
     language: SurpriseLanguage | None = None
+    voice: RemiVoice = "woman_cheerful"
 
     @field_validator("wish")
     @classmethod

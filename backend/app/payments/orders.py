@@ -102,6 +102,7 @@ def fulfil(db: Session, order: Order, now: datetime | None = None) -> None:
             wish=order.wish or "",
             style=order.style or "party",
             language=order.language or "uz",
+            voice=order.voice or "woman_cheerful",
         )
         db.add(surprise)
         db.flush()

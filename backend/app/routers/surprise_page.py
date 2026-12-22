@@ -19,9 +19,15 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.models import BirthdaySurprise
-from app.routers.speech import audio_cache
 from app.schemas import ThanksCreate
-from app.speech.provider import SURPRISE_OCCASION, TTSError, TTSProvider, get_tts_provider
+from app.speech import clips
+from app.speech.provider import (
+    SURPRISE_OCCASION,
+    VOICES,
+    TTSError,
+    TTSProvider,
+    get_tts_provider,
+)
 
 logger = logging.getLogger("voicetodo.birthdays")
 router = APIRouter(prefix="/s", tags=["Surprise page"])
@@ -406,20 +412,24 @@ def surprise_audio(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Surprise not found")
     surprise.play_count += 1
     db.commit()
+    # A saved recording plays even when new speech can't be made.
+    if surprise.audio is not None:
+        return Response(content=surprise.audio, media_type="audio/wav")
     if provider is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Natural voice is turned off")
     occasion = SURPRISE_OCCASION.get(surprise.style, "birthday_simple")
-    key = ("woman_cheerful", occasion, surprise.wish)
-    audio = audio_cache.get(key)
-    if audio is None:
-        try:
-            audio = provider.synthesize(surprise.wish, "woman_cheerful", occasion)
-        except TTSError as exc:
-            logger.warning("surprise_speech_failed error=%s", exc)
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE, "Natural voice is unavailable right now"
-            ) from exc
-        audio_cache.put(key, audio)
+    try:
+        # The sender's "Hear Remi say it" preview is usually still in memory.
+        voice = surprise.voice if surprise.voice in VOICES else "woman_cheerful"
+        audio, _ = clips.speak(db, provider, surprise.wish, voice, occasion)
+    except TTSError as exc:
+        logger.warning("surprise_speech_failed error=%s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Natural voice is unavailable right now"
+        ) from exc
+    # Every later play, by anyone, reuses it.
+    surprise.audio = audio
+    db.commit()
     return Response(content=audio, media_type="audio/wav")
 
 

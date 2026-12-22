@@ -26,19 +26,24 @@ VOICES: dict[VoiceStyle, tuple[str, str]] = {
 }
 
 
-# Birthday surprises: each style has its own voice and delivery.
+# Birthday surprises: Remi keeps the voice the user picked; each style only
+# changes how the wish is said.
 Occasion = Literal["birthday_simple", "birthday_party", "birthday_cake"]
-OCCASION_VOICES: dict[Occasion, tuple[str, str]] = {
-    "birthday_simple": ("Callirrhoe", "warm, calm and friendly, a simple heartfelt greeting"),
-    "birthday_party": (
-        "Zephyr",
-        "bright, playful and bubbly, like shouting happy birthday at a party",
-    ),
+OCCASION_DELIVERY: dict[Occasion, str] = {
+    "birthday_simple": "warm, calm and friendly, a simple heartfelt greeting",
+    "birthday_party": "bright, playful and bubbly, like shouting happy birthday at a party",
     "birthday_cake": (
-        "Zephyr",
-        "joyful and festive, slower and full of feeling, like a birthday toast, sing-song",
+        "joyful and festive, slower and full of feeling, like a birthday toast, sing-song"
     ),
 }
+
+
+def voice_and_delivery(voice: VoiceStyle, occasion: "Occasion | None" = None) -> tuple[str, str]:
+    """The Gemini voice for the user's chosen style, and how to say the text."""
+    name, delivery = VOICES[voice]
+    return name, OCCASION_DELIVERY[occasion] if occasion else delivery
+
+
 SURPRISE_OCCASION: dict[str, Occasion] = {
     "simple": "birthday_simple",
     "party": "birthday_party",
@@ -56,7 +61,8 @@ class TTSProvider(Protocol):
     def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
         """Return a complete WAV file (24 kHz, mono, 16-bit PCM).
 
-        `occasion` (birthday surprises) picks its own voice and delivery instead of `voice`.
+        `voice` is the user's chosen Remi voice; `occasion` (birthday surprises)
+        only changes the delivery.
         """
         ...
 
@@ -89,7 +95,7 @@ class GeminiTTSProvider:
         self.model = model
 
     def synthesize(self, text: str, voice: VoiceStyle, occasion: Occasion | None = None) -> bytes:
-        name, style = OCCASION_VOICES[occasion] if occasion else VOICES[voice]
+        name, style = voice_and_delivery(voice, occasion)
         if time.monotonic() < GeminiTTSProvider.paused_until:
             raise TTSError("speech quota used up; paused")
         try:

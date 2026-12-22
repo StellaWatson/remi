@@ -57,7 +57,8 @@ export function VoicePickerSheet({ visible, onClose }: Props) {
     setVoiceStyle(style);
     setPlaying(style);
     const done = () => setPlaying((current) => (current === style ? null : current));
-    speakAsRemi(VOICE_SAMPLE[mood], { onDone: done }, style);
+    // Samples are the same for everyone, so the server keeps them.
+    speakAsRemi(VOICE_SAMPLE[mood], { onDone: done }, style, { fixed: true });
   };
 
   return (

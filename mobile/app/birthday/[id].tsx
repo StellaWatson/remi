@@ -19,7 +19,9 @@ import { usePaymentProviders } from '@/src/payments/usePayment';
 import { fonts, radius, sage, spacing, useTheme } from '@/src/theme';
 import { formatUzs } from '@/src/wardrobe/catalog';
 import { type Occasion, type SpeakOptions } from '@/src/voice/remiSpeaker';
+import { DEFAULT_VOICE_STYLE, VOICE_STYLES, type VoiceStyle } from '@/src/voice/remiVoice';
 import { useRemiPlayback } from '@/src/voice/useRemiPlayback';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 
 type Style = SurpriseInput['style'];
 const STYLE_PRICES: Record<Style, number> = { simple: 0, party: 3_000, cake: 5_000 };
@@ -55,6 +57,12 @@ function voiceFor(style: Style, language: SurpriseInput['language']): SpeakOptio
   return { occasion: OCCASION[style], language: language === 'en' ? undefined : DEVICE_LANGUAGE[language] };
 }
 
+/** The Remi voice the surprise was sent with (older ones: the default). */
+function sentVoice(surprise: Surprise): VoiceStyle {
+  const known = VOICE_STYLES.find((option) => option.style === surprise.voice);
+  return known ? known.style : DEFAULT_VOICE_STYLE;
+}
+
 function surpriseVoice(surprise: Surprise): SpeakOptions {
   const style = (surprise.style in OCCASION ? surprise.style : 'simple') as Style;
   return voiceFor(style, surprise.language as SurpriseInput['language']);
@@ -84,6 +92,8 @@ export default function SurpriseScreen() {
   // Editing a new surprise; otherwise the latest one is shown as a card.
   const [editing, setEditing] = useState(false);
   const playback = useRemiPlayback();
+  // Remi's voice from the Today page: the friend hears the wish in it.
+  const voiceStyle = useVoicePrefs((state) => state.voiceStyle);
   // Remi goes quiet when the page switches between the editor and the card.
   const showingCard = Boolean(birthday?.latest_surprise) && !editing && !paying;
   const shownBefore = useRef(showingCard);
@@ -135,7 +145,7 @@ export default function SurpriseScreen() {
       return;
     }
     createSurprise.mutate(
-      { wish: text.trim(), style, language: pageLanguage },
+      { wish: text.trim(), style, language: pageLanguage, voice: voiceStyle },
       {
         onSuccess: () => setEditing(false),
         onError: () => setError(t.sendError),
@@ -154,7 +164,7 @@ export default function SurpriseScreen() {
             surprise={latest}
             name={name}
             playback={playback.state}
-            onToggle={() => playback.toggle(latest.wish, surpriseVoice(latest))}
+            onToggle={() => playback.toggle(latest.wish, surpriseVoice(latest), sentVoice(latest))}
           />
           <View style={[styles.cardStatus, { backgroundColor: theme.surfaceElevated }]} testID="surprise-status">
             <Text style={[styles.cardEyebrow, { color: theme.textMuted }]}>{t.status}</Text>
@@ -346,7 +356,14 @@ export default function SurpriseScreen() {
       </View>
       {paying && style !== 'simple' ? (
         <PaySheet
-          input={{ kind: 'surprise', birthday_id: birthday.id, style, wish: text.trim(), language: pageLanguage }}
+          input={{
+            kind: 'surprise',
+            birthday_id: birthday.id,
+            style,
+            wish: text.trim(),
+            language: pageLanguage,
+            voice: voiceStyle,
+          }}
           price={priceText}
           closeTitle={s.common.close}
           paidTitle={t.ready}

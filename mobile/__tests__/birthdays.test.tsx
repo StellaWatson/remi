@@ -10,6 +10,7 @@ import type { Birthday } from '@/src/api/types';
 import { daysInMonth, soonestBirthday } from '@/src/birthdays/useBirthdays';
 import { BirthdayCard } from '@/src/components/BirthdayCard';
 import { useLanguage } from '@/src/i18n';
+import { useVoicePrefs } from '@/src/voice/voicePrefs';
 
 const mockPush = jest.fn();
 const mockList = jest.fn();
@@ -162,6 +163,7 @@ describe('Birthdays', () => {
 
 describe('Surprise', () => {
   beforeEach(() => {
+    useVoicePrefs.setState({ voiceStyle: 'woman_cheerful' });
     jest.clearAllMocks();
     useLanguage.getState().setLanguage('en');
     jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
@@ -177,6 +179,7 @@ describe('Surprise', () => {
       style: 'simple',
       language: 'uz',
       play_count: 0,
+      voice: 'woman_cheerful',
       thank_text: null,
       thanked_at: null,
       created_at: '2026-12-21T09:00:00Z',
@@ -193,6 +196,8 @@ describe('Surprise', () => {
     await fireEvent.press(screen.getByTestId('surprise-hear'));
     expect(mockSpeak).toHaveBeenCalledWith('Happy birthday, Malika!', { occasion: 'birthday_simple', language: undefined });
 
+    // The friend hears the wish in the Remi voice chosen on the Today page.
+    useVoicePrefs.setState({ voiceStyle: 'man_normal' });
     await fireEvent.press(screen.getByTestId('surprise-lang-uz'));
     await fireEvent.press(screen.getByTestId('surprise-send'));
     await waitFor(() =>
@@ -200,6 +205,7 @@ describe('Surprise', () => {
         wish: 'Tug‘ilgan kuning bilan, Malika!',
         style: 'simple',
         language: 'uz',
+        voice: 'man_normal',
       }),
     );
     // The card shows what Malika will see, in the page's language.
@@ -282,6 +288,7 @@ describe('Surprise', () => {
       style: 'cake',
       language: 'en',
       play_count: 0,
+      voice: 'woman_cheerful',
       thank_text: null,
       thanked_at: null,
       created_at: '2026-12-21T17:01:00Z',
@@ -326,6 +333,7 @@ describe('Surprise', () => {
       language: 'en',
       provider: 'click',
       ui_language: 'en',
+      voice: 'woman_cheerful',
     });
     expect(mockCreateSurprise).not.toHaveBeenCalled();
     expect(mockOpenBrowser).toHaveBeenCalledWith('https://my.click.uz/services/pay/?x=1', 'voicetodo://payment-done');
@@ -354,6 +362,7 @@ describe('Surprise', () => {
           style: 'simple',
           language: 'uz',
           play_count: 3,
+      voice: 'woman_cheerful',
           thank_text: 'Rahmat, Aziz!',
           thanked_at: '2026-12-21T09:00:00Z',
           created_at: '2026-12-20T09:00:00Z',

@@ -177,6 +177,7 @@ def create_order(
         order.birthday_id = birthday.id
         order.style, order.wish = payload.style, payload.wish
         order.language = payload.language or "uz"
+        order.voice = payload.voice
         order.amount_tiyin = SURPRISE_PRICES_UZS[payload.style or "party"] * 100
 
     db.add(order)

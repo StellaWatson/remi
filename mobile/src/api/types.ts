@@ -190,6 +190,8 @@ export interface Surprise {
   wish: string;
   style: string;
   language: string;
+  /** The Remi voice it was sent with; the friend hears this one. */
+  voice: string;
   play_count: number;
   thank_text: string | null;
   thanked_at: string | null;
@@ -217,6 +219,8 @@ export interface SurpriseInput {
   wish: string;
   style: 'simple' | 'party' | 'cake';
   language: 'uz' | 'ru' | 'en';
+  /** The Remi voice picked on the Today page. */
+  voice?: string;
 }
 
 export type PaymentProvider = 'payme' | 'click';
@@ -237,6 +241,7 @@ export type OrderInput =
       style: 'party' | 'cake';
       wish: string;
       language: SurpriseInput['language'];
+      voice?: string;
     };
 
 export interface Order {

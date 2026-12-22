@@ -282,7 +282,7 @@ def test_audio_is_remi_saying_the_wish_and_counts_plays(
         resp = client.get(f"/s/{_token(surprise)}/audio")
         assert resp.status_code == 200
         assert resp.headers["content-type"] == "audio/wav"
-    # Spoken once in the free style's calm birthday voice, then served from the cache.
+    # Spoken once in the sender's voice with the free style's delivery, then reused.
     assert fake_tts.calls == [(surprise["wish"], "woman_cheerful")]
     assert fake_tts.occasions == ["birthday_simple"]
     listed = client.get("/api/v1/birthdays", headers=headers).json()[0]
@@ -369,3 +369,39 @@ def test_plays_with_the_browser_voice_are_counted(client: TestClient, headers: d
     listed = client.get("/api/v1/birthdays", headers=headers).json()[0]
     assert listed["latest_surprise"]["play_count"] == 1
     assert client.post("/s/nope/played").status_code == 404
+
+
+def test_the_friend_hears_the_senders_voice_saved_with_the_surprise(
+    client: TestClient, headers: dict, fake_tts: FakeTTSProvider
+) -> None:
+    birthday = _add(client, headers)
+    surprise = _surprise(client, headers, birthday["id"], voice="man_normal", style="simple")
+    assert surprise["voice"] == "man_normal"
+    assert client.get(f"/s/{_token(surprise)}/audio").status_code == 200
+    audio_cache.clear()  # a restart: the recording is kept with the surprise
+    assert client.get(f"/s/{_token(surprise)}/audio").status_code == 200
+    assert fake_tts.calls == [(surprise["wish"], "man_normal")]
+
+
+def test_the_senders_preview_is_reused_for_the_friend(
+    client: TestClient, headers: dict, fake_tts: FakeTTSProvider
+) -> None:
+    birthday = _add(client, headers)
+    # The free style says just the greeting, in the page's language.
+    wish = "Happy birthday, Malika!"
+    preview = {"text": wish, "voice": "woman_normal", "occasion": "birthday_simple"}
+    assert client.post("/api/v1/speech", headers=headers, json=preview).status_code == 200
+    surprise = _surprise(client, headers, birthday["id"], language="en", voice="woman_normal")
+    assert surprise["wish"] == wish
+    assert client.get(f"/s/{_token(surprise)}/audio").status_code == 200
+    assert len(fake_tts.calls) == 1
+
+
+def test_a_saved_recording_plays_even_without_new_speech(
+    client: TestClient, headers: dict, fake_tts: FakeTTSProvider
+) -> None:
+    birthday = _add(client, headers)
+    surprise = _surprise(client, headers, birthday["id"])
+    assert client.get(f"/s/{_token(surprise)}/audio").status_code == 200
+    app.dependency_overrides[get_tts_provider] = lambda: FakeTTSProvider(error=TTSError("quota"))
+    assert client.get(f"/s/{_token(surprise)}/audio").status_code == 200

@@ -66,6 +66,7 @@ def _surprise_out(request: Request, surprise: BirthdaySurprise) -> SurpriseOut:
         wish=surprise.wish,
         style=surprise.style,
         language=surprise.language,
+        voice=surprise.voice,
         play_count=surprise.play_count,
         thank_text=surprise.thank_text,
         thanked_at=surprise.thanked_at,
@@ -199,6 +200,7 @@ def create_surprise(
         wish=wish,
         style=payload.style,
         language=payload.language,
+        voice=payload.voice,
     )
     db.add(surprise)
     db.commit()

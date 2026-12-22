@@ -49,6 +49,11 @@ export type SpeakOptions = {
   occasion?: Occasion;
   /** Device-voice language when the text is not English, e.g. 'ru-RU'. */
   language?: string;
+  /**
+   * One of Remi's fixed phrases ("Remi is listening"), not a personal reply:
+   * the server keeps it for everyone, so it is made only once.
+   */
+  fixed?: boolean;
 };
 
 // How the phone's own voice changes for each birthday style (fallback only).
@@ -71,13 +76,15 @@ function fileNameFor(key: string): string {
   return `remi-voice-${(hash >>> 0).toString(16)}-${key.length}.wav`;
 }
 
-async function audioUriFor(text: string, style: VoiceStyle, occasion?: Occasion): Promise<string> {
+async function audioUriFor(text: string, style: VoiceStyle, occasion?: Occasion, fixed = false): Promise<string> {
   const key = cacheKey(text, style, occasion);
   const cached = memoryCache.get(key);
   if (cached) return cached;
+  const download = () =>
+    fixed ? apiClient.speech(text, style, occasion, true) : occasion ? apiClient.speech(text, style, occasion) : apiClient.speech(text, style);
 
   if (Platform.OS === 'web') {
-    const bytes = await (occasion ? apiClient.speech(text, style, occasion) : apiClient.speech(text, style));
+    const bytes = await download();
     const uri = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
     memoryCache.set(key, uri);
     return uri;
@@ -86,7 +93,7 @@ async function audioUriFor(text: string, style: VoiceStyle, occasion?: Occasion)
   // Native: keep the recording in the cache directory across app launches.
   const file = new File(Paths.cache, fileNameFor(key));
   if (!file.exists) {
-    const bytes = await (occasion ? apiClient.speech(text, style, occasion) : apiClient.speech(text, style));
+    const bytes = await download();
     file.write(new Uint8Array(bytes));
   }
   memoryCache.set(key, file.uri);
@@ -211,7 +218,7 @@ export function speakAsRemi(
     audioModeSet = true;
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
   }
-  void withTimeout(audioUriFor(text, voice, options.occasion), NATURAL_TIMEOUT_MS)
+  void withTimeout(audioUriFor(text, voice, options.occasion, options.fixed), NATURAL_TIMEOUT_MS)
     .then((uri) => {
       if (id !== sequence || done) return; // stopped or replaced meanwhile
       playFile(uri, finish, callbacks.onStart);
@@ -226,12 +233,12 @@ export function speakAsRemi(
     });
 }
 
-/** Fetches phrases ahead of time so they play instantly (e.g. "Remi is listening"). */
+/** Fetches Remi's fixed phrases ahead of time so they play instantly (e.g. "Remi is listening"). */
 export function preloadSpeech(texts: string[]): void {
   const prefs = useVoicePrefs.getState();
   if (!prefs.naturalVoice || Date.now() < naturalPausedUntil || typeof apiClient.speech !== 'function') return;
   for (const text of texts) {
-    void audioUriFor(text, prefs.voiceStyle).catch(() => undefined);
+    void audioUriFor(text, prefs.voiceStyle, undefined, true).catch(() => undefined);
   }
 }
 

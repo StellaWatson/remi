@@ -88,7 +88,17 @@ def test_every_style_has_a_voice() -> None:
     assert len({name for name, _ in VOICES.values()}) == 4
 
 
-def test_birthday_occasions_use_their_own_voice(client, headers, fake) -> None:
+def test_birthday_styles_change_the_delivery_not_the_voice() -> None:
+    from app.speech.provider import voice_and_delivery
+
+    # The voice the user picked on the Today page, in each birthday style.
+    party_name, party = voice_and_delivery("man_normal", "birthday_party")
+    plain_name, plain = voice_and_delivery("man_normal")
+    assert party_name == plain_name == VOICES["man_normal"][0]
+    assert party != plain
+
+
+def test_birthday_occasions_are_separate_clips(client, headers, fake) -> None:
     for occasion in ("birthday_simple", "birthday_party", "birthday_cake"):
         resp = client.post(
             "/api/v1/speech",
@@ -130,3 +140,41 @@ def test_used_up_quota_pauses_gemini_and_fails_fast(monkeypatch) -> None:
     monkeypatch.setattr(module.GeminiTTSProvider, "paused_until", 0.0)
     assert module.is_quota_error(_QuotaError())
     assert not module.is_quota_error(ValueError("bad shape"))
+
+
+def test_fixed_phrases_are_saved_for_everyone_and_survive_a_restart(client, headers, fake) -> None:
+    body = {"text": "Remi is listening", "voice": "man_cheerful", "fixed": True}
+    assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 200
+    audio_cache.clear()  # a restart or a new deploy forgets memory
+    other = client.post(
+        "/api/v1/auth/register",
+        json={"email": "other@example.com", "password": "strong-password-123", "timezone": "UTC"},
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['tokens']['access_token']}"}
+    again = client.post("/api/v1/speech", headers=other_headers, json=body)
+    assert again.status_code == 200
+    # Made once with Gemini, then read back from the database for another user.
+    assert fake.calls == [("Remi is listening", "man_cheerful")]
+
+
+def test_each_chosen_voice_gets_its_own_clip(client, headers, fake) -> None:
+    for voice in ("woman_cheerful", "man_normal"):
+        body = {"text": "Remi is listening", "voice": voice, "fixed": True}
+        assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 200
+    assert [voice for _, voice in fake.calls] == ["woman_cheerful", "man_normal"]
+
+
+def test_personal_replies_are_never_saved(client, headers, fake, db_session) -> None:
+    from app.models import SpeechClip
+
+    body = {"text": "Got it. Call mom, tomorrow at 5 PM. Should I save it?"}
+    assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 200
+    assert db_session.query(SpeechClip).count() == 0
+    audio_cache.clear()
+    assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 200
+    assert len(fake.calls) == 2
+
+
+def test_fixed_phrases_must_be_short(client, headers, fake) -> None:
+    body = {"text": "word " * 60, "fixed": True}
+    assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 422

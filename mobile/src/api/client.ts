@@ -285,10 +285,11 @@ export class ApiClient {
   // --- Speech ---------------------------------------------------------------
 
   /** Remi's reply as natural speech (WAV bytes). 503 means "use the phone's voice". */
-  speech(text: string, voice: string, occasion?: string): Promise<ArrayBuffer> {
+  /** `fixed`: one of Remi's fixed phrases, saved on the server for everyone. */
+  speech(text: string, voice: string, occasion?: string, fixed = false): Promise<ArrayBuffer> {
     return this.request<ArrayBuffer>('/api/v1/speech', {
       method: 'POST',
-      body: occasion ? { text, voice, occasion } : { text, voice },
+      body: { text, voice, ...(occasion ? { occasion } : {}), ...(fixed ? { fixed } : {}) },
       binary: true,
     });
   }

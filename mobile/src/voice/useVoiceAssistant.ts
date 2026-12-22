@@ -153,9 +153,13 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     setState((previous) => ({ ...previous, ...patch }));
   }, []);
 
-  /** Speaks and resolves when finished (or after a safety timeout). */
+  /**
+   * Speaks and resolves when finished (or after a safety timeout).
+   * `fixed`: a stock phrase with nothing personal in it ("I'm listening", "Saved"),
+   * which the server keeps in Remi's voice so it costs speech quota only once.
+   */
   const say = useCallback(
-    (text: string) =>
+    (text: string, fixed = false) =>
       new Promise<void>((resolve) => {
         let done = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -179,7 +183,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
           },
           undefined,
           // The phone's voice must read Russian and Uzbek in that language.
-          language === 'en' ? {} : { language: speechLanguage },
+          { ...(language === 'en' ? {} : { language: speechLanguage }), ...(fixed ? { fixed } : {}) },
         );
       }),
     [language, speechLanguage, update],
@@ -241,7 +245,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     }
 
     update({ phase: 'greeting', bubble: s.voice.listening });
-    await say(s.voice.listening);
+    await say(s.voice.listening, true);
     if (phaseRef.current === 'greeting') {
       startRecognition();
     }
@@ -259,7 +263,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
       // "Hey Remi" on its own: answer and keep listening.
       if (isWakeOnly(text)) {
         update({ phase: 'greeting', bubble: s.voice.listening, transcript: text });
-        await say(s.voice.listening);
+        await say(s.voice.listening, true);
         if (phaseRef.current === 'greeting') startRecognition();
         return;
       }
@@ -309,7 +313,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
               ? fmt(s.voice.couldNotUnderstand, { detail: error.detail })
               : s.voice.somethingWrong;
         update({ phase: 'error', errorKind: 'failed', bubble });
-        await say(bubble);
+        await say(bubble, !(error instanceof ApiError));
       }
     },
     [language, s, say, startRecognition, timeZone, update],
@@ -412,7 +416,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     followUp.current = null;
     const done = pending.length === 1 ? s.voice.saved : fmt(s.voice.savedAll, { count: pending.length });
     update({ phase: 'saved', proposals: [], bubble: done });
-    await say(done);
+    await say(done, true);
   }, [s, say, state.proposals, update]);
 
   /** Drops one task from a multi-task card before confirming. */
@@ -496,7 +500,7 @@ export function useVoiceAssistant({ autoStart = true }: { autoStart?: boolean } 
     planSource.current = null;
     const done = inputs.length === 1 ? s.voice.saved : fmt(s.voice.savedPlan, { count: inputs.length });
     update({ phase: 'saved', plan: null, bubble: done });
-    if (!useVoicePrefs.getState().planReadoutMuted) await say(done);
+    if (!useVoicePrefs.getState().planReadoutMuted) await say(done, true);
     return true;
   }, [s, say, state.plan, update]);
 

@@ -149,7 +149,7 @@ describe('voice picker', () => {
     expect(screen.getByTestId('voice-detail-woman_cheerful').props.children).toBe('Zephyr · natural');
     expect(screen.getByTestId('voice-detail-man_normal').props.children).toBe('Achird · natural');
     await fireEvent.press(screen.getByTestId('voice-man_cheerful'));
-    await waitFor(() => expect(apiClient.speech).toHaveBeenCalledWith(VOICE_SAMPLE.Cheerful, 'man_cheerful'));
+    await waitFor(() => expect(apiClient.speech).toHaveBeenCalledWith(VOICE_SAMPLE.Cheerful, 'man_cheerful', undefined, true));
     await waitFor(() => expect(players).toHaveLength(1));
     expect(players[0].play).toHaveBeenCalled();
     expect(Speech.speak).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { type SpeakOptions, speakAsRemi, stopSpeaking } from '@/src/voice/remiSpeaker';
+import type { VoiceStyle } from '@/src/voice/remiVoice';
 
 export type PlaybackState = 'idle' | 'loading' | 'playing';
 
@@ -19,7 +20,8 @@ export function useRemiPlayback() {
     setState('idle');
   }, []);
 
-  const play = useCallback((text: string, options?: SpeakOptions) => {
+  // `voice`: a surprise plays in the voice it was sent with; default is the chosen one.
+  const play = useCallback((text: string, options?: SpeakOptions, voice?: VoiceStyle) => {
     const mine = ++run.current;
     setState('loading');
     speakAsRemi(
@@ -32,13 +34,14 @@ export function useRemiPlayback() {
           if (run.current === mine) setState('idle');
         },
       },
-      undefined,
+      voice,
       options,
     );
   }, []);
 
   const toggle = useCallback(
-    (text: string, options?: SpeakOptions) => (state === 'idle' ? play(text, options) : stop()),
+    (text: string, options?: SpeakOptions, voice?: VoiceStyle) =>
+      state === 'idle' ? play(text, options, voice) : stop(),
     [state, play, stop],
   );
 

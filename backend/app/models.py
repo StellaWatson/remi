@@ -11,13 +11,14 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     TypeDecorator,
     UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from app.db import Base
 
@@ -233,8 +234,28 @@ class BirthdaySurprise(Base):
     thank_text: Mapped[str | None] = mapped_column(String(80), nullable=True)
     thanked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    # Remi saying the wish (WAV), made on the first play and reused for every
+    # later one. Deleted with the surprise. Loaded only when asked for.
+    audio: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    # The Remi voice the sender picked; the friend hears the wish in it.
+    voice: Mapped[str] = mapped_column(String(20), nullable=False, default="woman_cheerful")
 
     birthday: Mapped[Birthday] = relationship(back_populates="surprises")
+
+
+class SpeechClip(Base):
+    """One of Remi's fixed phrases ("Remi is listening") as natural speech.
+
+    Shared by everyone and kept across restarts, so each phrase in each voice
+    is made only once. Only phrases the app marks as fixed are stored here;
+    personal replies are never kept. ``key`` is a hash of voice and text.
+    """
+
+    __tablename__ = "speech_clips"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    audio: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class OrderStatus(enum.StrEnum):
@@ -274,6 +295,7 @@ class Order(Base):
     style: Mapped[str | None] = mapped_column(String(20), nullable=True)
     wish: Mapped[str | None] = mapped_column(String(200), nullable=True)
     language: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    voice: Mapped[str | None] = mapped_column(String(20), nullable=True)
     surprise_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("birthday_surprises.id", ondelete="SET NULL"), nullable=True
     )
