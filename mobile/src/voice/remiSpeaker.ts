@@ -140,6 +140,22 @@ function playFile(uri: string, finish: () => void, onStart?: () => void) {
   player.play();
 }
 
+/**
+ * Browsers (Safari above all) only let a page speak from inside a tap. Remi first
+ * asks the server for his natural voice, so the phone-voice fallback would come
+ * too late and be refused ("not-allowed"). A silent utterance started right in
+ * the tap unlocks speech for the rest of the page's life.
+ */
+let webSpeechUnlocked = false;
+function unlockWebSpeech(): void {
+  if (webSpeechUnlocked || Platform.OS !== 'web') return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  webSpeechUnlocked = true;
+  const silent = new SpeechSynthesisUtterance(' ');
+  silent.volume = 0;
+  window.speechSynthesis.speak(silent);
+}
+
 /** Stops whatever Remi is saying (and cancels a pending download). */
 export function stopSpeaking(): void {
   sequence += 1;
@@ -164,6 +180,7 @@ export function speakAsRemi(
   options: SpeakOptions = {},
 ): void {
   stopSpeaking();
+  unlockWebSpeech();
   const id = sequence;
   const prefs = useVoicePrefs.getState();
   const voice = style ?? prefs.voiceStyle;
@@ -224,4 +241,5 @@ export function resetSpeakerForTests(): void {
   naturalPausedUntil = 0;
   playing = null;
   sequence = 0;
+  webSpeechUnlocked = false;
 }

@@ -143,6 +143,7 @@ function RootNavigator() {
           <Stack.Screen name="wardrobe" options={{ title: 'Remi’s wardrobe' }} />
           <Stack.Screen name="birthdays" options={{ title: 'Birthdays' }} />
           <Stack.Screen name="birthday/[id]" options={{ title: 'Surprise' }} />
+          <Stack.Screen name="payment-done" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen
             name="listening"
             options={{ headerShown: false, animation: 'fade', presentation: 'transparentModal' }}

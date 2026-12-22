@@ -221,7 +221,16 @@ export default function WardrobeScreen() {
           </View>
         </View>
       ) : null}
-      <BuySheet item={buying} preview={preview} onClose={() => setBuying(null)} />
+      <BuySheet
+        item={buying}
+        preview={preview}
+        onWear={(item) => {
+          wear({ ...worn, [item.slot]: item.id });
+          setDraft(null);
+          Toast.success({ content: w.worn, duration: 1.5 });
+        }}
+        onClose={() => setBuying(null)}
+      />
     </Screen>
   );
 }

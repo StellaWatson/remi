@@ -6,8 +6,12 @@ import type {
   Birthday,
   BirthdayInput,
   LoginInput,
+  Order,
+  OrderInput,
   OutfitDto,
   PasswordChangeInput,
+  PaymentProvider,
+  PaymentProviders,
   ProfileUpdate,
   RegisterInput,
   Surprise,
@@ -264,6 +268,7 @@ export class ApiClient {
     timezone: string,
     now: Date = new Date(),
     previousText?: string | null,
+    language: 'en' | 'ru' | 'uz' = 'en',
   ): Promise<AssistantInterpretation> {
     return this.request<AssistantInterpretation>('/api/v1/assistant/interpret', {
       method: 'POST',
@@ -271,6 +276,7 @@ export class ApiClient {
         text,
         timezone,
         now: now.toISOString(),
+        language,
         ...(previousText ? { previous_text: previousText } : {}),
       },
     });
@@ -357,6 +363,19 @@ export class ApiClient {
       method: 'POST',
       body: input,
     });
+  }
+
+  getPaymentProviders(): Promise<PaymentProviders> {
+    return this.request<PaymentProviders>('/api/v1/payments/providers');
+  }
+
+  createOrder(input: OrderInput & { provider: PaymentProvider; ui_language: string }): Promise<Order> {
+    return this.request<Order>('/api/v1/orders', { method: 'POST', body: input });
+  }
+
+  getOrder(id: string, uiLanguage: string): Promise<Order> {
+    const query = new URLSearchParams({ ui_language: uiLanguage });
+    return this.request<Order>(`/api/v1/orders/${encodeURIComponent(id)}?${query.toString()}`);
   }
 
   private assertServerId(taskId: string): void {

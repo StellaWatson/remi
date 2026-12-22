@@ -218,3 +218,39 @@ export interface SurpriseInput {
   style: 'simple' | 'party' | 'cake';
   language: 'uz' | 'ru' | 'en';
 }
+
+export type PaymentProvider = 'payme' | 'click';
+
+export interface PaymentProviders {
+  /** Providers that take payments now; empty means "payments open soon". */
+  providers: PaymentProvider[];
+  /** Payments go to a test environment: no real money. */
+  test_mode: boolean;
+}
+
+/** What to buy. The price is set by the server, never sent. */
+export type OrderInput =
+  | { kind: 'wardrobe_item'; item_id: string }
+  | {
+      kind: 'surprise';
+      birthday_id: string;
+      style: 'party' | 'cake';
+      wish: string;
+      language: SurpriseInput['language'];
+    };
+
+export interface Order {
+  id: string;
+  number: number;
+  kind: OrderInput['kind'];
+  provider: PaymentProvider;
+  status: 'pending' | 'paid' | 'refunded' | 'expired';
+  amount_uzs: number;
+  item_id: string | null;
+  /** The surprise made once a surprise order is paid. */
+  surprise: Surprise | null;
+  /** Where to pay, while the order is pending. */
+  pay_url: string | null;
+  expires_at: string;
+  created_at: string;
+}

@@ -175,8 +175,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  // Both sides flex equally so the title stays centred and every button
+  // stays inside its parent (touches outside a view's box are dropped on native).
   navSide: {
-    width: 72,
+    flex: 1,
+    minWidth: 72,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -184,7 +187,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   navTitle: {
-    flex: 1,
+    flexShrink: 1,
     textAlign: 'center',
     fontSize: 18,
     fontFamily: fonts.bold,

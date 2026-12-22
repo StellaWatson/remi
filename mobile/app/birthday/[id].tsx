@@ -1,20 +1,25 @@
 import { Toast } from '@ant-design/react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { Surprise, SurpriseInput } from '@/src/api/types';
-import { birthdayDate, PARTY } from '@/src/birthdays/format';
-import { useBirthdays, useCreateSurprise } from '@/src/birthdays/useBirthdays';
+import type { Birthday, Order, Surprise, SurpriseInput } from '@/src/api/types';
+import { birthdayDate } from '@/src/birthdays/format';
+import { birthdayKeys, useBirthdays, useCreateSurprise } from '@/src/birthdays/useBirthdays';
 import { Balloons, Cake, Confetti } from '@/src/components/PartyDecor';
+import { PaySheet } from '@/src/components/PaySheet';
 import { Remi } from '@/src/components/Remi';
+import { SurpriseCard } from '@/src/components/SurpriseCard';
 import { Button } from '@/src/components/ui/Button';
 import { Screen } from '@/src/components/ui/Screen';
-import { fmt, LANGUAGES, plural, stringsFor, useLanguage, useStrings } from '@/src/i18n';
+import { fmt, type Language, LANGUAGES, plural, stringsFor, useLanguage, useStrings } from '@/src/i18n';
+import { usePaymentProviders } from '@/src/payments/usePayment';
 import { fonts, radius, sage, spacing, useTheme } from '@/src/theme';
 import { formatUzs } from '@/src/wardrobe/catalog';
-import { type Occasion, speakAsRemi } from '@/src/voice/remiSpeaker';
+import { type Occasion, type SpeakOptions } from '@/src/voice/remiSpeaker';
+import { useRemiPlayback } from '@/src/voice/useRemiPlayback';
 
 type Style = SurpriseInput['style'];
 const STYLE_PRICES: Record<Style, number> = { simple: 0, party: 3_000, cake: 5_000 };
@@ -38,7 +43,27 @@ async function shareLink(message: string, url: string, copiedText: string): Prom
   }
 }
 
-/** Make a birthday surprise for one friend and see how the last one went. */
+/** Open Telegram's "share to a chat" screen with the link and a note in the page's language. */
+function sendInTelegram(surprise: Surprise, name: string): void {
+  const text = fmt(stringsFor(surprise.language as Language).surprise.telegramText, { name });
+  const query = `url=${encodeURIComponent(surprise.url)}&text=${encodeURIComponent(text)}`;
+  void Linking.openURL(`https://t.me/share/url?${query}`);
+}
+
+/** The style's voice, in the page's language. */
+function voiceFor(style: Style, language: SurpriseInput['language']): SpeakOptions {
+  return { occasion: OCCASION[style], language: language === 'en' ? undefined : DEVICE_LANGUAGE[language] };
+}
+
+function surpriseVoice(surprise: Surprise): SpeakOptions {
+  const style = (surprise.style in OCCASION ? surprise.style : 'simple') as Style;
+  return voiceFor(style, surprise.language as SurpriseInput['language']);
+}
+
+/**
+ * A friend's birthday surprise. Once one is made (and paid for, for the paid
+ * styles) the screen shows the card to send; the editor opens for a new one.
+ */
 export default function SurpriseScreen() {
   const theme = useTheme();
   const s = useStrings();
@@ -48,12 +73,27 @@ export default function SurpriseScreen() {
   const birthdays = useBirthdays();
   const birthday = birthdays.data?.find((item) => item.id === id);
   const createSurprise = useCreateSurprise(id ?? '');
+  const queryClient = useQueryClient();
 
   // The user's own wording for the paid styles; the free style is just "Happy birthday".
   const [edits, setEdits] = useState<Partial<Record<Style, string>>>({});
   const [style, setStyle] = useState<Style>('simple');
   const [pageLanguage, setPageLanguage] = useState<SurpriseInput['language']>(appLanguage);
   const [error, setError] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  // Editing a new surprise; otherwise the latest one is shown as a card.
+  const [editing, setEditing] = useState(false);
+  const playback = useRemiPlayback();
+  // Remi goes quiet when the page switches between the editor and the card.
+  const showingCard = Boolean(birthday?.latest_surprise) && !editing && !paying;
+  const shownBefore = useRef(showingCard);
+  const { stop } = playback;
+  useEffect(() => {
+    if (shownBefore.current !== showingCard) stop();
+    shownBefore.current = showingCard;
+  }, [showingCard, stop]);
+  const providers = usePaymentProviders();
+  const paymentsOpen = (providers.data?.providers.length ?? 0) > 0;
 
   if (!birthday) {
     return (
@@ -73,54 +113,88 @@ export default function SurpriseScreen() {
   const text = (editable ? edits[style] : undefined) ?? suggested;
   const paid = STYLE_PRICES[style] > 0;
   const latest = birthday.latest_surprise;
+  const priceText = formatUzs(STYLE_PRICES[style], s.common.currency);
+
+  // Paid: close the sheet and show the new card on this page, ready to send.
+  const showPaidCard = (order: Order) => {
+    const made = order.surprise;
+    if (made) {
+      queryClient.setQueryData<Birthday[]>(birthdayKeys.all, (list) =>
+        list?.map((item) => (item.id === birthday.id ? { ...item, latest_surprise: made } : item)),
+      );
+    }
+    setPaying(false);
+    setEditing(false);
+    Toast.success({ content: t.paidReady, duration: 2 });
+  };
 
   const send = () => {
     setError(null);
+    if (paid) {
+      setPaying(true);
+      return;
+    }
     createSurprise.mutate(
       { wish: text.trim(), style, language: pageLanguage },
       {
-        onSuccess: (surprise: Surprise) =>
-          void shareLink(fmt(t.shareMessage, { name, url: surprise.url }), surprise.url, t.copied),
+        onSuccess: () => setEditing(false),
         onError: () => setError(t.sendError),
       },
     );
   };
 
-  return (
-    <Screen edges={['left', 'right', 'bottom']}>
-      <Stack.Screen options={{ title: fmt(t.title, { name }) }} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {latest ? (
-          <View style={styles.status} testID="surprise-status">
-            <Text style={styles.statusEyebrow}>{t.status}</Text>
-            <Text style={styles.statusTitle}>
+  // While paying, the sheet stays up until the user taps "See the card".
+  if (latest && !editing && !paying) {
+    const message = fmt(stringsFor(latest.language as Language).surprise.shareMessage, { name, url: latest.url });
+    return (
+      <Screen edges={['left', 'right', 'bottom']}>
+        <Stack.Screen options={{ title: fmt(t.title, { name }) }} />
+        <ScrollView contentContainerStyle={styles.content}>
+          <SurpriseCard
+            surprise={latest}
+            name={name}
+            playback={playback.state}
+            onToggle={() => playback.toggle(latest.wish, surpriseVoice(latest))}
+          />
+          <View style={[styles.cardStatus, { backgroundColor: theme.surfaceElevated }]} testID="surprise-status">
+            <Text style={[styles.cardEyebrow, { color: theme.textMuted }]}>{t.status}</Text>
+            <Text style={[styles.cardStatusTitle, { color: theme.text }]}>
               {latest.thank_text ? fmt(t.loved, { name }) : fmt(t.waiting, { name })}
             </Text>
-            <Text style={styles.statusSub}>
+            <Text style={[styles.cardStatusSub, { color: theme.textMuted }]}>
               {birthdayDate(birthday.next_date)} · {plural(t.played, latest.play_count, {}, appLanguage)}
             </Text>
             {latest.thank_text ? (
               <View style={styles.thanks}>
-                <Text style={styles.statusEyebrow}>{fmt(t.thanks, { name: name.toUpperCase() })}</Text>
-                <Text style={styles.thanksText} testID="surprise-thanks">
+                <Text style={[styles.cardEyebrow, { color: theme.textMuted }]}>
+                  {fmt(t.thanks, { name: name.toUpperCase() })}
+                </Text>
+                <Text style={[styles.thanksText, { color: theme.text }]} testID="surprise-thanks">
                   “{latest.thank_text}”
                 </Text>
               </View>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                void shareLink(fmt(t.shareMessage, { name, url: latest.url }), latest.url, t.copied)
-              }
-              style={styles.shareAgain}
-              testID="surprise-share-again"
-            >
-              <Ionicons name="share-outline" size={18} color={PARTY.cream} />
-              <Text style={styles.shareAgainText}>{t.shareAgain}</Text>
-            </Pressable>
           </View>
-        ) : null}
+        </ScrollView>
+        <View style={[styles.footer, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.border }]}>
+          <Button title={t.telegram} onPress={() => sendInTelegram(latest, name)} testID="surprise-telegram" />
+          <Button
+            title={t.shareOther}
+            variant="secondary"
+            onPress={() => void shareLink(message, latest.url, t.copied)}
+            testID="surprise-share-again"
+          />
+          <Text style={[styles.note, { color: theme.textMuted }]}>{fmt(t.cardNote, { name })}</Text>
+          <Button title={t.makeNew} variant="ghost" onPress={() => setEditing(true)} testID="surprise-new" />
+        </View>
+      </Screen>
+    );
+  }
 
+  return (
+    <Screen edges={['left', 'right', 'bottom']}>
+      <Stack.Screen options={{ title: fmt(t.title, { name }) }} />
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={[styles.stage, { backgroundColor: theme.surfaceElevated }]}>
           <View style={styles.ground} />
           {style !== 'simple' ? (
@@ -162,17 +236,19 @@ export default function SurpriseScreen() {
           <View style={styles.wishFooter}>
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                speakAsRemi(text, {}, undefined, {
-                  occasion: OCCASION[style],
-                  language: pageLanguage === 'en' ? undefined : DEVICE_LANGUAGE[pageLanguage],
-                })
-              }
+              accessibilityState={{ busy: playback.state === 'loading' }}
+              onPress={() => playback.toggle(text, voiceFor(style, pageLanguage))}
               style={[styles.hear, { borderColor: theme.border }]}
               testID="surprise-hear"
             >
-              <Ionicons name="play" size={16} color={theme.primaryText} />
-              <Text style={[styles.hearText, { color: theme.primaryText }]}>{t.hear}</Text>
+              {playback.state === 'loading' ? (
+                <ActivityIndicator size="small" color={theme.primaryText} />
+              ) : (
+                <Ionicons name={playback.state === 'playing' ? 'stop' : 'play'} size={16} color={theme.primaryText} />
+              )}
+              <Text style={[styles.hearText, { color: theme.primaryText }]}>
+                {playback.state === 'idle' ? t.hear : t.stop}
+              </Text>
             </Pressable>
             {editable ? (
               <Text style={[styles.counter, { color: theme.textMuted }]}>
@@ -195,7 +271,10 @@ export default function SurpriseScreen() {
                 key={option}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
-                onPress={() => setStyle(option)}
+                onPress={() => {
+                  playback.stop();
+                  setStyle(option);
+                }}
                 style={[
                   styles.style,
                   { backgroundColor: theme.surfaceElevated, borderColor: selected ? sage.bar : 'transparent' },
@@ -213,7 +292,9 @@ export default function SurpriseScreen() {
                   <Text style={[styles.price, { color: price ? theme.danger : theme.success }]}>
                     {price ? formatUzs(price, s.common.currency) : t.free}
                   </Text>
-                  {price ? <Text style={[styles.soon, { color: theme.textMuted }]}>{t.soon}</Text> : null}
+                  {price && !paymentsOpen ? (
+                    <Text style={[styles.soon, { color: theme.textMuted }]}>{t.soon}</Text>
+                  ) : null}
                 </View>
               </Pressable>
             );
@@ -250,16 +331,42 @@ export default function SurpriseScreen() {
           </Text>
         ) : null}
         <Button
-          title={latest ? t.makeNew : t.send}
+          title={paid ? fmt(t.payAndSend, { price: priceText }) : t.send}
           onPress={send}
-          disabled={paid || !text.trim()}
+          disabled={(paid && !paymentsOpen) || !text.trim()}
           loading={createSurprise.isPending}
           testID="surprise-send"
         />
         <Text style={[styles.note, { color: theme.textMuted }]} testID="surprise-note">
-          {paid ? t.paidSoon : fmt(t.sendNote, { name })}
+          {paid ? (paymentsOpen ? t.paidNote : t.paidSoon) : fmt(t.sendNote, { name })}
         </Text>
+        {latest ? (
+          <Button title={t.backToCard} variant="ghost" onPress={() => setEditing(false)} testID="surprise-back" />
+        ) : null}
       </View>
+      {paying && style !== 'simple' ? (
+        <PaySheet
+          input={{ kind: 'surprise', birthday_id: birthday.id, style, wish: text.trim(), language: pageLanguage }}
+          price={priceText}
+          closeTitle={s.common.close}
+          paidTitle={t.ready}
+          onPaid={showPaidCard}
+          onClose={() => setPaying(false)}
+          header={
+            <View style={styles.payHeader}>
+              <Remi pose="hello" size={72} partyHat accessibilityLabel={null} />
+              <View style={styles.payInfo}>
+                <Text style={[styles.payTitle, { color: theme.text }]} accessibilityRole="header">
+                  {fmt(t.payTitle, { style: t.styles[style].title, name })}
+                </Text>
+                <Text style={[styles.price, { color: theme.danger, fontSize: 20 }]} testID="buy-price">
+                  {priceText}
+                </Text>
+              </View>
+            </View>
+          }
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -267,14 +374,12 @@ export default function SurpriseScreen() {
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl },
   missing: { padding: spacing.lg, fontFamily: fonts.regular, fontSize: 16 },
-  status: { backgroundColor: PARTY.dark, borderRadius: 20, padding: 14, gap: 8 },
-  statusEyebrow: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.6, color: PARTY.yellow },
-  statusTitle: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 23, color: PARTY.cream },
-  statusSub: { fontFamily: fonts.regular, fontSize: 13, color: '#DDE6BE' },
   thanks: { gap: 4, paddingTop: 4 },
-  thanksText: { fontFamily: fonts.bold, fontSize: 16, color: PARTY.cream },
-  shareAgain: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  shareAgainText: { fontFamily: fonts.bold, fontSize: 15, color: PARTY.cream },
+  cardStatus: { borderRadius: 20, padding: 14, gap: 6 },
+  cardEyebrow: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.6 },
+  cardStatusTitle: { fontFamily: fonts.bold, fontSize: 17, lineHeight: 22 },
+  cardStatusSub: { fontFamily: fonts.regular, fontSize: 13 },
+  thanksText: { fontFamily: fonts.bold, fontSize: 16 },
   stage: { height: 176, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
   ground: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, backgroundColor: '#DDE6BE' },
   stageRemi: { height: 166, overflow: 'hidden' },
@@ -326,6 +431,9 @@ const styles = StyleSheet.create({
   styleTitle: { fontFamily: fonts.bold, fontSize: 15 },
   styleSub: { fontFamily: fonts.regular, fontSize: 13 },
   priceBox: { alignItems: 'flex-end' },
+  payHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  payInfo: { flex: 1, gap: 4 },
+  payTitle: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 26 },
   price: { fontFamily: fonts.bold, fontSize: 14 },
   soon: { fontFamily: fonts.regular, fontSize: 12 },
   languages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

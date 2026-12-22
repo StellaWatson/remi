@@ -1,7 +1,8 @@
+import { Toast } from '@ant-design/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
-import { Share } from 'react-native';
+import { Linking, Share } from 'react-native';
 
 import BirthdaysScreen from '@/app/birthdays';
 import SurpriseScreen from '@/app/birthday/[id]';
@@ -15,6 +16,10 @@ const mockList = jest.fn();
 const mockAdd = jest.fn();
 const mockCreateSurprise = jest.fn();
 const mockSpeak = jest.fn();
+const mockProviders = jest.fn();
+const mockCreateOrder = jest.fn();
+const mockGetOrder = jest.fn();
+const mockOpenBrowser = jest.fn();
 
 jest.mock('@/src/api', () => ({
   apiClient: {
@@ -22,13 +27,28 @@ jest.mock('@/src/api', () => ({
     addBirthday: (input: unknown) => mockAdd(input),
     deleteBirthday: jest.fn(),
     createSurprise: (id: string, input: unknown) => mockCreateSurprise(id, input),
+    getPaymentProviders: () => mockProviders(),
+    createOrder: (input: unknown) => mockCreateOrder(input),
+    getOrder: (id: string, language: string) => mockGetOrder(id, language),
   },
 }));
+jest.mock('expo-web-browser', () => ({
+  openBrowserAsync: (url: string) => mockOpenBrowser(url),
+  openAuthSessionAsync: (url: string, returnUrl: string) => mockOpenBrowser(url, returnUrl),
+}));
+jest.mock('expo-linking', () => ({ createURL: (path: string) => `voicetodo://${path}` }));
 jest.mock('@/src/auth/authStore', () => ({
   useAuthStore: (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: 'u1' } }),
 }));
+type SpeakCallbacks = { onStart?: () => void; onDone?: () => void };
+let mockVoice: SpeakCallbacks = {};
+const mockStopSpeaking = jest.fn();
 jest.mock('@/src/voice/remiSpeaker', () => ({
-  speakAsRemi: (text: string, _callbacks: unknown, _style: unknown, options: unknown) => mockSpeak(text, options),
+  speakAsRemi: (text: string, callbacks: SpeakCallbacks, _style: unknown, options: unknown) => {
+    mockVoice = callbacks;
+    mockSpeak(text, options);
+  },
+  stopSpeaking: () => mockStopSpeaking(),
 }));
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
@@ -145,11 +165,24 @@ describe('Surprise', () => {
     jest.clearAllMocks();
     useLanguage.getState().setLanguage('en');
     jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    mockProviders.mockResolvedValue({ providers: [], test_mode: false });
   });
 
-  it('sends a free surprise and opens the share sheet', async () => {
-    mockList.mockResolvedValue([birthday()]);
-    mockCreateSurprise.mockResolvedValue({ url: 'https://remi.example/s/abc' });
+  it('sends a free surprise, then shows the card to send in Telegram', async () => {
+    const made = {
+      id: 's1',
+      url: 'https://remi.example/s/abc',
+      wish: 'Tug‘ilgan kuning bilan, Malika!',
+      style: 'simple',
+      language: 'uz',
+      play_count: 0,
+      thank_text: null,
+      thanked_at: null,
+      created_at: '2026-12-21T09:00:00Z',
+    };
+    mockList.mockResolvedValueOnce([birthday()]).mockResolvedValue([birthday({ latest_surprise: made })]);
+    mockCreateSurprise.mockResolvedValue(made);
     await render(withQuery(<SurpriseScreen />));
     const wish = await screen.findByTestId('surprise-wish');
     // The free style says just "Happy birthday", and it cannot be changed.
@@ -169,9 +202,35 @@ describe('Surprise', () => {
         language: 'uz',
       }),
     );
+    // The card shows what Malika will see, in the page's language.
+    const card = await screen.findByTestId('surprise-card');
+    expect(card).toHaveTextContent(/Tug‘ilgan kuning bilan, Malika!/);
+    expect(screen.queryByTestId('surprise-send')).toBeNull();
+    const spoken = mockSpeak.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('surprise-card-hear'));
+    expect(mockSpeak).toHaveBeenLastCalledWith('Tug‘ilgan kuning bilan, Malika!', {
+      occasion: 'birthday_simple',
+      language: 'uz-UZ',
+    });
+    // While Remi's voice loads there is a spinner; once he speaks, a tap stops him.
+    expect(screen.getByTestId('surprise-card-loading')).toBeTruthy();
+    await act(async () => mockVoice.onStart?.());
+    expect(screen.getByLabelText('Stop')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('surprise-card-hear'));
+    expect(mockStopSpeaking).toHaveBeenCalled();
+    expect(screen.getByLabelText('Hear Remi say it')).toBeTruthy();
+    // Stopping doesn't start him again.
+    expect(mockSpeak).toHaveBeenCalledTimes(spoken + 1);
+
+    await fireEvent.press(screen.getByTestId('surprise-telegram'));
+    expect(Linking.openURL).toHaveBeenCalledWith(
+      'https://t.me/share/url?url=https%3A%2F%2Fremi.example%2Fs%2Fabc&text=' +
+        encodeURIComponent('Malika, senga tug‘ilgan kun syurprizi tayyorladim! Ochib, Remi’ni tinglab ko‘r.'),
+    );
+    await fireEvent.press(screen.getByTestId('surprise-share-again'));
     await waitFor(() =>
       expect(Share.share).toHaveBeenCalledWith({
-        message: 'Malika, I made you a birthday surprise: https://remi.example/s/abc',
+        message: 'Malika, senga tug‘ilgan kun syurprizi tayyorladim: https://remi.example/s/abc',
       }),
     );
   });
@@ -204,13 +263,85 @@ describe('Surprise', () => {
     expect(screen.getByTestId('surprise-wish').props.value).toBe('You are my sunshine, Malika!');
   });
 
-  it('paid styles can be previewed but not sent yet', async () => {
+  it('paid styles can be previewed but not sent before payments open', async () => {
     mockList.mockResolvedValue([birthday()]);
     await render(withQuery(<SurpriseScreen />));
     await fireEvent.press(await screen.findByTestId('surprise-style-party'));
+    await waitFor(() => expect(mockProviders).toHaveBeenCalled());
     expect(screen.getByTestId('surprise-send')).toBeDisabled();
     expect(screen.getByTestId('surprise-note')).toHaveTextContent('Paid styles open soon. The simple one is free.');
     expect(screen.getByTestId('surprise-style-party')).toHaveTextContent(/3\s000\sso‘m/);
+    expect(screen.getByTestId('surprise-style-party')).toHaveTextContent(/Soon/);
+  });
+
+  it('after paying, the birthday page shows the new card, ready for Telegram', async () => {
+    const cakeSurprise = {
+      id: 's2',
+      url: 'https://remi.example/s/cake1',
+      wish: 'Sweet wishes, Malika!',
+      style: 'cake',
+      language: 'en',
+      play_count: 0,
+      thank_text: null,
+      thanked_at: null,
+      created_at: '2026-12-21T17:01:00Z',
+    };
+    // Once paid, the server's list has the new surprise.
+    mockList.mockResolvedValueOnce([birthday()]).mockResolvedValue([birthday({ latest_surprise: cakeSurprise })]);
+    mockProviders.mockResolvedValue({ providers: ['click', 'payme'], test_mode: false });
+    const order = {
+      id: 'o2',
+      number: 123456789,
+      kind: 'surprise',
+      provider: 'click',
+      status: 'pending',
+      amount_uzs: 5000,
+      item_id: null,
+      surprise: null,
+      pay_url: 'https://my.click.uz/services/pay/?x=1',
+      expires_at: '2026-12-21T18:00:00Z',
+      created_at: '2026-12-21T17:00:00Z',
+    };
+    mockCreateOrder.mockResolvedValue(order);
+    mockGetOrder.mockResolvedValue({
+      ...order,
+      status: 'paid',
+      pay_url: null,
+      surprise: cakeSurprise,
+    });
+    await render(withQuery(<SurpriseScreen />));
+    await fireEvent.press(await screen.findByTestId('surprise-style-cake'));
+    await fireEvent.changeText(screen.getByTestId('surprise-wish'), 'Sweet wishes, Malika!');
+    await waitFor(() => expect(screen.getByTestId('surprise-note')).toHaveTextContent(/Pay with Click or Payme/));
+    expect(screen.getByTestId('surprise-style-cake')).not.toHaveTextContent(/Soon/);
+    await fireEvent.press(screen.getByText('Pay 5 000 so‘m and send'));
+
+    expect(screen.getByTestId('buy-sheet')).toHaveTextContent(/Cake and balloons for Malika/);
+    await fireEvent.press(screen.getByRole('button', { name: /Pay 5\s000\sso‘m with Click/ }));
+    expect(mockCreateOrder).toHaveBeenCalledWith({
+      kind: 'surprise',
+      birthday_id: 'b1',
+      style: 'cake',
+      wish: 'Sweet wishes, Malika!',
+      language: 'en',
+      provider: 'click',
+      ui_language: 'en',
+    });
+    expect(mockCreateSurprise).not.toHaveBeenCalled();
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://my.click.uz/services/pay/?x=1', 'voicetodo://payment-done');
+
+    // No extra step: the sheet closes and the card is on the birthday page.
+    expect(await screen.findByTestId('surprise-card')).toBeTruthy();
+    expect(screen.queryByTestId('buy-sheet')).toBeNull();
+    expect(Toast.success).toHaveBeenCalledWith({ content: 'Paid! Your card is ready to send.', duration: 2 });
+    // The paid card replaces the editor: no pay button any more.
+    expect(await screen.findByTestId('surprise-card-wish')).toHaveTextContent('“Sweet wishes, Malika!”');
+    expect(screen.getByTestId('surprise-card')).toHaveTextContent(/Happy birthday, Malika!/);
+    expect(screen.queryByText(/Pay 5 000/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('surprise-card-hear'));
+    expect(mockSpeak).toHaveBeenLastCalledWith('Sweet wishes, Malika!', { occasion: 'birthday_cake', language: undefined });
+    await fireEvent.press(screen.getByTestId('surprise-telegram'));
+    expect(Linking.openURL).toHaveBeenCalledWith(expect.stringContaining('url=https%3A%2F%2Fremi.example%2Fs%2Fcake1'));
   });
 
   it('shows the thank-you from the last surprise', async () => {
@@ -232,6 +363,12 @@ describe('Surprise', () => {
     await render(withQuery(<SurpriseScreen />));
     expect(await screen.findByTestId('surprise-status')).toHaveTextContent(/Malika loved your surprise!.*Played 3 times/);
     expect(screen.getByTestId('surprise-thanks')).toHaveTextContent('“Rahmat, Aziz!”');
-    expect(screen.getByText('Make a new surprise')).toBeTruthy();
+
+    // A new surprise opens the editor; the card is one tap away.
+    await fireEvent.press(screen.getByText('Make a new surprise'));
+    expect(screen.getByTestId('surprise-send')).toBeTruthy();
+    expect(screen.queryByTestId('surprise-card')).toBeNull();
+    await fireEvent.press(screen.getByTestId('surprise-back'));
+    expect(screen.getByTestId('surprise-card')).toBeTruthy();
   });
 });
