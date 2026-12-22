@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     Float,
     ForeignKey,
@@ -86,6 +87,7 @@ class User(Base):
     owned_items: Mapped[list["OwnedWardrobeItem"]] = relationship(cascade="all, delete-orphan")
     outfit: Mapped["RemiOutfit | None"] = relationship(cascade="all, delete-orphan")
     birthdays: Mapped[list["Birthday"]] = relationship(cascade="all, delete-orphan")
+    orders: Mapped[list["Order"]] = relationship(cascade="all, delete-orphan")
 
 
 class RefreshToken(Base):
@@ -233,3 +235,80 @@ class BirthdaySurprise(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
     birthday: Mapped[Birthday] = relationship(back_populates="surprises")
+
+
+class OrderStatus(enum.StrEnum):
+    """Where an order is. An unpaid order past its expiry reads as expired."""
+
+    PENDING = "pending"
+    PAID = "paid"
+    REFUNDED = "refunded"
+
+
+class Order(Base):
+    """Something the user is buying: one wardrobe item or one paid birthday surprise.
+
+    The price is set by the server when the order is made. `number` is the short
+    public order number the payment providers see (Payme's account.order_id,
+    Click's merchant_trans_id). A surprise order carries the wish until it is paid,
+    then the surprise is made and linked.
+    """
+
+    __tablename__ = "orders"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    number: Mapped[int] = mapped_column(Integer, unique=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # wardrobe_item | surprise
+    provider: Mapped[str] = mapped_column(String(10), nullable=False)  # payme | click
+    amount_tiyin: Mapped[int] = mapped_column(Integer, nullable=False)
+    item_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    birthday_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("birthdays.id", ondelete="SET NULL"), nullable=True
+    )
+    style: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    wish: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    language: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    surprise_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("birthday_surprises.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default=OrderStatus.PENDING)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class PaymentTransaction(Base):
+    """One payment attempt as a provider reports it (a Payme transaction, a Click prepare).
+
+    States follow Payme: 1 created, 2 paid, -1 cancelled before paying, -2 refunded.
+    Times are milliseconds since the epoch (UTC), the unit Payme uses.
+    Kept when the account is deleted (order_id becomes null) so the shop's payment
+    records still reconcile; nothing personal is stored here.
+    """
+
+    __tablename__ = "payment_transactions"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_txn_id", name="uq_payment_txn_provider_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(10), nullable=False)
+    provider_txn_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("orders.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    order_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_tiyin: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    provider_time_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    create_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    perform_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cancel_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)

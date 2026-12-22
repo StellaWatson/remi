@@ -386,3 +386,65 @@ class ThanksCreate(BaseModel):
     @classmethod
     def clean_text(cls, value: str) -> str:
         return _clean_text(value)
+
+
+PaymentProvider = Literal["payme", "click"]
+
+
+class OrderCreate(BaseModel):
+    """Buy one wardrobe item, or one paid birthday surprise (party or cake).
+
+    The price is never sent: the server sets it from the catalog.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["wardrobe_item", "surprise"]
+    provider: PaymentProvider
+    # Language of the provider's checkout page.
+    ui_language: SurpriseLanguage = "uz"
+    item_id: str | None = Field(default=None, max_length=40)
+    birthday_id: uuid.UUID | None = None
+    style: Literal["party", "cake"] | None = None
+    wish: str | None = Field(default=None, min_length=1, max_length=200)
+    language: SurpriseLanguage | None = None
+
+    @field_validator("wish")
+    @classmethod
+    def clean_wish(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_text(value)
+
+    @model_validator(mode="after")
+    def fields_for_kind(self) -> "OrderCreate":
+        if self.kind == "wardrobe_item" and not self.item_id:
+            raise ValueError("item_id is required for a wardrobe item")
+        if self.kind == "surprise" and not (self.birthday_id and self.style and self.wish):
+            raise ValueError("birthday_id, style and wish are required for a surprise")
+        return self
+
+
+class OrderOut(BaseModel):
+    """An order as its buyer sees it; poll it until `status` leaves "pending"."""
+
+    id: uuid.UUID
+    number: int
+    kind: str
+    provider: str
+    # pending | paid | refunded | expired
+    status: str
+    amount_uzs: int
+    item_id: str | None
+    # The surprise made once a surprise order is paid.
+    surprise: SurpriseOut | None
+    # Where to pay; only while the order is pending.
+    pay_url: str | None
+    expires_at: datetime
+    created_at: datetime
+
+
+class PaymentProvidersOut(BaseModel):
+    """Which providers can take payments right now."""
+
+    providers: list[PaymentProvider]
+    # True while payments go to test environments or the pretend checkout.
+    test_mode: bool

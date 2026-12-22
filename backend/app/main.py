@@ -20,6 +20,7 @@ from app.routers import (
     birthdays,
     legal,
     me,
+    payments,
     speech,
     surprise_page,
     tasks,
@@ -83,6 +84,8 @@ def create_app() -> FastAPI:
     application.include_router(speech.router, prefix="/api/v1")
     application.include_router(wardrobe.router, prefix="/api/v1")
     application.include_router(birthdays.router, prefix="/api/v1")
+    application.include_router(payments.router, prefix="/api/v1")
+    application.include_router(payments.callbacks)
     # Public pages for the app stores (no /api prefix, no login).
     application.include_router(legal.router)
     application.include_router(surprise_page.router)

@@ -167,7 +167,7 @@ def test_each_surprise_gets_its_own_secret(client: TestClient, headers: dict) ->
 
 
 @pytest.mark.parametrize("style", ["party", "cake"])
-def test_paid_styles_are_not_sold_yet(client: TestClient, headers: dict, style: str) -> None:
+def test_paid_styles_need_an_order(client: TestClient, headers: dict, style: str) -> None:
     birthday = _add(client, headers)
     resp = client.post(
         f"/api/v1/birthdays/{birthday['id']}/surprises",
@@ -333,3 +333,39 @@ def test_deleting_the_account_removes_birthdays(
     db_session.expire_all()
     assert db_session.scalars(select(Birthday)).all() == []
     assert db_session.scalars(select(BirthdaySurprise)).all() == []
+
+
+# --- link previews and playing ---------------------------------------------------------------
+
+
+def test_link_preview_for_telegram(client: TestClient, headers: dict) -> None:
+    birthday = _add(client, headers, name="<b>Mal</b>")
+    surprise = _surprise(client, headers, birthday["id"], language="ru")
+    page = client.get(f"/s/{_token(surprise)}").text
+    assert '<meta property="og:title" content="С днём рождения, &lt;b&gt;Mal&lt;/b&gt;!">' in page
+    assert "Aziz отправил(а) вам поздравление через Remi" in page
+    assert "Откройте и послушайте, как Remi произносит пожелание." in page
+    assert '<meta property="og:image" content="http://testserver/s/card.png">' in page
+    assert "<b>Mal</b>" not in page
+
+    image = client.get("/s/card.png")
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/png"
+    assert image.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_page_knows_whether_remi_has_a_voice(
+    client: TestClient, headers: dict, fake_tts: FakeTTSProvider
+) -> None:
+    surprise = _surprise(client, headers, _add(client, headers)["id"])
+    assert '"voice": true' in client.get(f"/s/{_token(surprise)}").text
+    app.dependency_overrides[get_tts_provider] = lambda: None
+    assert '"voice": false' in client.get(f"/s/{_token(surprise)}").text
+
+
+def test_plays_with_the_browser_voice_are_counted(client: TestClient, headers: dict) -> None:
+    surprise = _surprise(client, headers, _add(client, headers)["id"])
+    assert client.post(f"/s/{_token(surprise)}/played").status_code == 204
+    listed = client.get("/api/v1/birthdays", headers=headers).json()[0]
+    assert listed["latest_surprise"]["play_count"] == 1
+    assert client.post("/s/nope/played").status_code == 404

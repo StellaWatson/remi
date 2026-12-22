@@ -13,7 +13,7 @@ from app.config import get_settings
 
 router = APIRouter(tags=["Legal"])
 
-POLICY_UPDATED = "December 20, 2026"
+POLICY_UPDATED = "December 21, 2026"
 
 _STYLE = """
   body { margin: 0; background: #A5B27D; color: #1F2A14;
@@ -74,6 +74,10 @@ can delete it.</p>
   and the friend's thank-you are stored. Anyone with the surprise link can open that page, so
   share it only with your friend; deleting the birthday makes the link stop working.</li>
   <li><b>Remi's wardrobe:</b> the look you picked for Remi and the items you own.</li>
+  <li><b>Purchases:</b> what you bought (a wardrobe item or a birthday surprise), its price, an
+  order number and the payment status. You pay on Payme's or CLICK's own page: <b>we never see
+  or store your card number</b>. They send us only the order number, the amount and whether
+  the payment went through.</li>
   <li><b>Technical logs:</b> request type, time, errors and your account ID, used to keep the
   service working. Logs do not contain what you say or your task text.</li>
 </ul>
@@ -114,7 +118,8 @@ everything.</p>
   <li>Only to provide {name}'s features: your list, reminders, planning, voice and progress.</li>
   <li><b>No ads, no selling, no profiling.</b> We never sell or rent your data.</li>
   <li>We share data only with providers that run the service for us: our hosting provider
-  (servers and database) and Google (speech-to-text on your device, Gemini AI).</li>
+  (servers and database), Google (speech-to-text on your device, Gemini AI), and Payme or
+  CLICK when you buy something (only the order number and amount).</li>
 </ul>
 
 <h2>Keeping and deleting your data</h2>
@@ -124,8 +129,9 @@ everything.</p>
   Delete account</i>, or use the <a href="/account/delete">account deletion page</a>.</li>
   <li>Deletion is immediate and permanent: your account, all tasks and all sign-in sessions are
   removed from our database,
-  including birthdays, surprises and wardrobe items. Technical logs, which contain no task
-  text, expire within 30 days.</li>
+  including birthdays, surprises, wardrobe items and orders. Payment records (order number,
+  amount, date and status, with nothing linking them to you) are kept as the law requires for
+  accounting. Technical logs, which contain no task text, expire within 30 days.</li>
 </ul>
 
 <h2>Security</h2>

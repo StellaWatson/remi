@@ -9,9 +9,10 @@ import json
 import logging
 from datetime import UTC, datetime
 from html import escape
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,12 @@ from app.speech.provider import SURPRISE_OCCASION, TTSError, TTSProvider, get_tt
 
 logger = logging.getLogger("voicetodo.birthdays")
 router = APIRouter(prefix="/s", tags=["Surprise page"])
+
+# Picture Telegram and other apps show when the link is shared (PNG: they don't show SVG).
+CARD_IMAGE = Path(__file__).resolve().parent.parent / "static" / "surprise-card.png"
+# A silent sound played straight from the tap, so phones allow Remi's voice
+# to play after it has loaded.
+SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA="
 
 LANGUAGES = ("uz", "ru", "en")
 
@@ -45,6 +52,7 @@ TEXT: dict[str, dict[str, str]] = {
         "cta_sub": "Remi oldindan eslatadi va syurpriz tayyorlashga yordam beradi. Bepul.",
         "cta": "Remi bilan boshlash",
         "missing": "Bu syurpriz endi mavjud emas.",
+        "preview": "Oching va Remi tilakni ovoz chiqarib aytganini tinglang.",
     },
     "ru": {
         "simple_wish": "С днём рождения, {name}!",
@@ -63,6 +71,7 @@ TEXT: dict[str, dict[str, str]] = {
         "cta_sub": "Remi напомнит заранее и поможет сделать сюрприз. Бесплатно.",
         "cta": "Начать с Remi",
         "missing": "Этого сюрприза больше нет.",
+        "preview": "Откройте и послушайте, как Remi произносит пожелание.",
     },
     "en": {
         "simple_wish": "Happy birthday, {name}!",
@@ -81,6 +90,7 @@ TEXT: dict[str, dict[str, str]] = {
         "cta_sub": "Remi reminds you ahead of time and helps you make a surprise. Free.",
         "cta": "Start with Remi",
         "missing": "This surprise is no longer available.",
+        "preview": "Open it and hear Remi say the wish out loud.",
     },
 }
 
@@ -169,8 +179,11 @@ h1{margin:0;font-size:29px;line-height:34px}
 .stage .balloons{margin-right:-6px;margin-bottom:40px}
 .stage .cake{margin-left:-8px;margin-bottom:4px}
 .card{margin:-18px 16px 0;position:relative;background:#fff;border-radius:22px;padding:14px;box-shadow:0 4px 16px rgba(31,42,20,.12)}
-.play{display:flex;align-items:center;gap:12px}
-.play button{width:52px;height:52px;border-radius:26px;border:0;background:#E07A22;font-size:20px;cursor:pointer}
+.play{display:flex;align-items:center;gap:14px;background:#FFF1E2;border-radius:18px;padding:10px 12px}
+.play button{width:64px;height:64px;flex:none;border-radius:32px;border:0;background:#E07A22;color:#1F2A14;font-size:24px;cursor:pointer;box-shadow:0 0 0 6px rgba(224,122,34,.25);animation:pulse 1.6s ease-in-out infinite}
+.play button.on{animation:none;box-shadow:0 0 0 6px rgba(224,122,34,.45)}
+.play strong{font-size:18px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 6px rgba(224,122,34,.25)}50%{box-shadow:0 0 0 12px rgba(224,122,34,.12)}}
 .wish{margin:12px 0 0;font-size:17px;line-height:24px;font-weight:700}
 .sender{margin:8px 0 0;font-size:14px;font-weight:800;color:#4A5E17}
 .thanks{margin:18px 16px 0;background:#2F3A1C;color:#F7F9EA;border-radius:22px;padding:16px}
@@ -207,8 +220,22 @@ def _missing_page(lang: str) -> HTMLResponse:
     return HTMLResponse(html, status_code=404)
 
 
+@router.get("/card.png", include_in_schema=False)
+def card_image() -> FileResponse:
+    """The party picture in link previews (Telegram, WhatsApp...). Same for every surprise."""
+    return FileResponse(
+        CARD_IMAGE, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"}
+    )
+
+
 @router.get("/{token}", response_class=HTMLResponse, include_in_schema=False)
-def surprise_page(token: str, lang: str | None = None, db: Session = Depends(get_db)) -> Response:
+def surprise_page(
+    token: str,
+    request: Request,
+    lang: str | None = None,
+    db: Session = Depends(get_db),
+    provider: TTSProvider | None = Depends(get_tts_provider),
+) -> Response:
     """The birthday page itself, in Uzbek, Russian or English."""
     surprise = _find(db, token)
     if surprise is None:
@@ -237,7 +264,13 @@ def surprise_page(token: str, lang: str | None = None, db: Session = Depends(get
     confetti = CONFETTI_SVG if festive else ""
     balloons = _balloons_svg() if surprise.style == "cake" else ""
     cake = CAKE_SVG if surprise.style == "cake" else ""
-    download = get_settings().APP_DOWNLOAD_URL
+    settings = get_settings()
+    download = settings.APP_DOWNLOAD_URL
+    base = (settings.PUBLIC_BASE_URL or str(request.base_url)).rstrip("/")
+    preview_title = escape(t["title"].format(name=surprise.birthday.name))
+    preview_text = escape(
+        f"{t['from'].format(sender=surprise.sender_name or t['friend'])}. {t['preview']}"
+    )
     cta_button = f'<a href="{escape(download)}">{escape(t["cta"])}</a>' if download else ""
     # Text the script needs, as JSON (never inserted as HTML).
     script_text = json.dumps(
@@ -249,13 +282,24 @@ def surprise_page(token: str, lang: str | None = None, db: Session = Depends(get
             "playing": t["playing"],
             "sent": t["sent"],
             "error": t["error"],
+            # Remi's own voice is on; otherwise the browser's voice reads the wish.
+            "voice": provider is not None,
+            "silent": SILENT_WAV,
         }
     ).replace("<", "\\u003c")
     html = f"""<!DOCTYPE html>
 <html lang="{language}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{escape(t["title"].format(name=surprise.birthday.name))}</title>
+<title>{preview_title}</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Remi">
+<meta property="og:title" content="{preview_title}">
+<meta property="og:description" content="{preview_text}">
+<meta property="og:image" content="{escape(base)}/s/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <style>{_STYLE}</style></head>
 <body><main>
 <div class="hero">{confetti}
@@ -277,23 +321,52 @@ def surprise_page(token: str, lang: str | None = None, db: Session = Depends(get
 <script>
 const S = {script_text};
 const playText = document.getElementById('playText');
-document.getElementById('play').addEventListener('click', async () => {{
+const speakWish = (done) => {{
+  if (!('speechSynthesis' in window)) {{ done(); return; }}
+  const u = new SpeechSynthesisUtterance(S.wish);
+  u.lang = {{uz: 'uz-UZ', ru: 'ru-RU', en: 'en-US'}}[S.lang];
+  u.onend = done;
+  speechSynthesis.speak(u);
+}};
+// One tap plays the wish, the next tap stops it.
+const playButton = document.getElementById('play');
+let run = 0;
+let audio = null;
+const stopAll = () => {{
+  run += 1;
+  if (audio) {{ audio.pause(); audio = null; }}
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  playButton.innerHTML = '&#9654;';
+  playButton.classList.remove('on');
+  playText.textContent = S.play;
+}};
+playButton.addEventListener('click', async () => {{
+  if (playButton.classList.contains('on')) {{ stopAll(); return; }}
+  const mine = ++run;
+  playButton.classList.add('on');
+  playButton.innerHTML = '&#9632;';
   playText.textContent = S.playing;
-  const done = () => {{ playText.textContent = S.play; }};
+  const done = () => {{ if (run === mine) stopAll(); }};
+  if (!S.voice) {{
+    // No natural voice on the server: speak right away (phones need it from the tap).
+    fetch('/s/' + encodeURIComponent(S.token) + '/played', {{method: 'POST'}});
+    speakWish(done);
+    return;
+  }}
+  // Start a player from the tap itself, then give it Remi's voice once loaded.
+  const player = new Audio(S.silent);
+  audio = player;
+  player.play().catch(() => {{}});
   try {{
     const res = await fetch('/s/' + encodeURIComponent(S.token) + '/audio');
     if (!res.ok) throw new Error('no audio');
-    const audio = new Audio(URL.createObjectURL(await res.blob()));
-    audio.onended = done;
-    await audio.play();
+    const blob = await res.blob();
+    if (run !== mine) return;
+    player.src = URL.createObjectURL(blob);
+    player.onended = done;
+    await player.play();
   }} catch (e) {{
-    // Natural voice unavailable: use the browser's own voice.
-    if ('speechSynthesis' in window) {{
-      const u = new SpeechSynthesisUtterance(S.wish);
-      u.lang = {{uz: 'uz-UZ', ru: 'ru-RU', en: 'en-US'}}[S.lang];
-      u.onend = done;
-      speechSynthesis.speak(u);
-    }} else {{ done(); }}
+    if (run === mine) speakWish(done);
   }}
 }});
 const chips = document.getElementById('chips');
@@ -348,6 +421,17 @@ def surprise_audio(
             ) from exc
         audio_cache.put(key, audio)
     return Response(content=audio, media_type="audio/wav")
+
+
+@router.post("/{token}/played", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
+def surprise_played(token: str, db: Session = Depends(get_db)) -> Response:
+    """Count a play when the page reads the wish with the browser's own voice."""
+    surprise = _find(db, token)
+    if surprise is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Surprise not found")
+    surprise.play_count += 1
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

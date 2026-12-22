@@ -2,7 +2,8 @@
 
 Only the name, day and month are stored, never the year. A surprise is a wish
 Remi says for the user; it gets a secret link the friend opens without an
-account (see app/routers/surprise_page.py). Paid styles are not sold yet.
+account (see app/routers/surprise_page.py). Paid styles are bought as orders
+(app/routers/payments.py); the surprise is made when the payment arrives.
 """
 
 import logging
@@ -181,10 +182,10 @@ def create_surprise(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SurpriseOut:
-    """Make a surprise link. Only the free style exists until payments do."""
+    """Make a free surprise link. Paid styles go through POST /orders instead."""
     birthday = _get_owned(db, current_user, birthday_id)
     if payload.style not in FREE_STYLES:
-        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "Paid styles are coming soon")
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "Paid styles need an order")
     # The free style says just "Happy birthday"; own words come with the paid styles.
     wish = (
         TEXT[payload.language]["simple_wish"].format(name=birthday.name)

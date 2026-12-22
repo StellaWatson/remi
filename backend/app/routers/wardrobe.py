@@ -1,7 +1,7 @@
 """Remi's wardrobe: catalog, owned items and the outfit Remi wears.
 
-There is no purchase endpoint yet: payments (Click/Payme on the web) come later,
-so owned items can only be granted on the server for now.
+Shop items are bought through orders (app/routers/payments.py); a paid order
+adds the item to owned_wardrobe_items.
 """
 
 from datetime import UTC, datetime
@@ -28,6 +28,10 @@ def _owned(db: Session, user: User) -> set[str]:
 def _carrots(db: Session, user: User) -> int:
     tasks = db.scalars(select(Task).where(Task.user_id == user.id)).all()
     return total_carrots(tasks, user.timezone, datetime.now(UTC))
+
+
+def user_level(db: Session, user: User) -> int:
+    return level_for(_carrots(db, user))
 
 
 def _wardrobe(db: Session, user: User) -> WardrobeOut:

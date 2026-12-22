@@ -45,6 +45,28 @@ class Settings(BaseSettings):
     PUBLIC_BASE_URL: str | None = None
     # Where the "Start with Remi" button on surprise pages leads (store link).
     APP_DOWNLOAD_URL: str | None = None
+    # Link scheme of the mobile app, used by the "back to Remi" button after paying.
+    APP_SCHEME: str = "voicetodo"
+
+    # Payme Business (merchant API). PAYME_KEY is the cashbox key Payme signs its
+    # calls with: use TEST_KEY with PAYME_TEST_MODE=true, the real key in production.
+    PAYME_MERCHANT_ID: str | None = None
+    PAYME_KEY: str | None = None
+    PAYME_TEST_MODE: bool = True
+    # Receipt (fiscal) details for each item; sent to Payme only when both are set.
+    PAYME_IKPU_CODE: str | None = None
+    PAYME_PACKAGE_CODE: str | None = None
+    PAYME_VAT_PERCENT: int = 0
+
+    # CLICK (SHOP API). The secret key signs every Prepare/Complete call.
+    CLICK_SERVICE_ID: int | None = None
+    CLICK_MERCHANT_ID: int | None = None
+    CLICK_SECRET_KEY: str | None = None
+    CLICK_MERCHANT_USER_ID: int | None = None
+
+    # Development only: a pretend checkout page on this server, so the whole
+    # pay flow can be tried without merchant accounts. Refused in staging/production.
+    PAYMENTS_FAKE_CHECKOUT: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -65,6 +87,24 @@ class Settings(BaseSettings):
             if cleaned.startswith(prefix):
                 return "postgresql+psycopg://" + cleaned[len(prefix) :]
         return cleaned
+
+    @field_validator(
+        "PAYME_MERCHANT_ID",
+        "PAYME_KEY",
+        "PAYME_IKPU_CODE",
+        "PAYME_PACKAGE_CODE",
+        "CLICK_SERVICE_ID",
+        "CLICK_MERCHANT_ID",
+        "CLICK_SECRET_KEY",
+        "CLICK_MERCHANT_USER_ID",
+        mode="before",
+    )
+    @classmethod
+    def blank_means_unset(cls, value: object) -> object:
+        """`.env.example` lists these empty; an empty value means "not set"."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("LOG_LEVEL")
     @classmethod
@@ -112,7 +152,17 @@ class Settings(BaseSettings):
         """Fail fast if staging/production uses the development fallback secret."""
         if self.APP_ENV in ("staging", "production") and self.JWT_SECRET_KEY == _DEV_JWT_FALLBACK:
             raise ValueError("JWT_SECRET_KEY must be explicitly set in staging/production")
+        if self.APP_ENV in ("staging", "production") and self.PAYMENTS_FAKE_CHECKOUT:
+            raise ValueError("PAYMENTS_FAKE_CHECKOUT must be off in staging/production")
         return self
+
+    @property
+    def payme_ready(self) -> bool:
+        return bool(self.PAYME_MERCHANT_ID and self.PAYME_KEY)
+
+    @property
+    def click_ready(self) -> bool:
+        return bool(self.CLICK_SERVICE_ID and self.CLICK_MERCHANT_ID and self.CLICK_SECRET_KEY)
 
 
 @lru_cache
