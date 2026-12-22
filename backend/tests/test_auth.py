@@ -173,8 +173,16 @@ def test_production_rejects_default_jwt_secret() -> None:
     prod_ok = Settings(
         APP_ENV="production",
         JWT_SECRET_KEY="a-real-production-secret-key-at-least-32-chars",
+        DATABASE_URL="postgresql://user:pass@db.example:5432/voicetodo",
     )
     assert prod_ok.APP_ENV == "production"
+
+
+@pytest.mark.parametrize("app_env", ["staging", "production"])
+def test_production_needs_postgres(app_env: str) -> None:
+    # A missing DATABASE_URL falls back to SQLite; say so instead of crash-looping.
+    with pytest.raises(ValueError, match="DATABASE_URL is not set to PostgreSQL"):
+        Settings(APP_ENV=app_env, JWT_SECRET_KEY="x" * 40, DATABASE_URL="sqlite:///./voicetodo.db")
 
 
 @pytest.mark.parametrize(

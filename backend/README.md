@@ -136,18 +136,21 @@ Railway's `PORT`.
 
 | Variable | Value |
 |---|---|
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the database; `postgresql://` is converted to psycopg 3 automatically) |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the database; `postgresql://` is converted to psycopg 3 automatically). Required: in staging/production the app refuses to start on SQLite and logs why |
 | `APP_ENV` | `production` |
 | `JWT_SECRET_KEY` | a random 32+ character secret, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `CORS_ORIGINS` | JSON list of allowed web origins, e.g. `["https://your-web-app.example"]` (phones don't need CORS) |
 | `GEMINI_API_KEY` | optional; leave unset for rules-only parsing (Paid Tier required for real users) |
 
 4. Deploy, then check `https://<your-domain>/health` and `/ready`, and open `/docs`.
+   If the deploy "crashes" after about 5 minutes, Railway's healthcheck never got an answer because
+   the app exits at startup: open **Deploy Logs** and read the first error (for example a missing
+   `DATABASE_URL`, a short `JWT_SECRET_KEY`, or `PAYMENTS_FAKE_CHECKOUT=true`).
 5. Point the app at it: set `EXPO_PUBLIC_API_URL=https://<your-domain>` in `mobile/.env.local`
    (or in the EAS build profile) and restart Expo.
 
 Run the same container start locally without Docker:
-`PORT=8765 APP_ENV=production JWT_SECRET_KEY=<32+ chars> ./start.sh` (with `.venv/bin` on `PATH`).
+`PORT=8765 APP_ENV=production JWT_SECRET_KEY=<32+ chars> DATABASE_URL=postgresql://... ./start.sh` (with `.venv/bin` on `PATH`).
 
 ## Verification (Manual)
 

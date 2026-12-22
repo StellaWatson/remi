@@ -72,6 +72,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Startup errors land in host logs: never echo the settings (secrets) back.
+        hide_input_in_errors=True,
     )
 
     @field_validator("DATABASE_URL")
@@ -154,6 +156,13 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET_KEY must be explicitly set in staging/production")
         if self.APP_ENV in ("staging", "production") and self.PAYMENTS_FAKE_CHECKOUT:
             raise ValueError("PAYMENTS_FAKE_CHECKOUT must be off in staging/production")
+        if self.APP_ENV in ("staging", "production") and self.DATABASE_URL.startswith("sqlite"):
+            # Without this the app falls back to a SQLite file the container cannot write,
+            # the startup migration fails, and the host just reports a crash loop.
+            raise ValueError(
+                "DATABASE_URL is not set to PostgreSQL in staging/production. "
+                "On Railway, add the variable DATABASE_URL = ${{Postgres.DATABASE_URL}}."
+            )
         return self
 
     @property
