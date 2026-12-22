@@ -8,7 +8,10 @@ interpreted, so it cannot trigger actions.
 import base64
 import logging
 import time
+from datetime import UTC, datetime, timedelta
+from datetime import time as dt_time
 from typing import Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from app.config import get_settings
 
@@ -67,9 +70,23 @@ class TTSProvider(Protocol):
         ...
 
 
-# After Gemini says the speech quota is used up, don't ask again for this long:
+# After Gemini says the speech quota is used up, don't ask again for a while:
 # every request would fail anyway, and the app falls back to the phone's voice.
-QUOTA_PAUSE_SECONDS = 10 * 60
+# A per-minute limit clears quickly; the daily one only at midnight Pacific time.
+QUOTA_PAUSE_SECONDS = 60
+QUOTA_RESET_ZONE = ZoneInfo("America/Los_Angeles")
+
+
+def seconds_until_daily_reset(now: datetime | None = None) -> int:
+    """Seconds until Gemini's daily quota resets (midnight Pacific), at least one minute."""
+    local = (now or datetime.now(UTC)).astimezone(QUOTA_RESET_ZONE)
+    midnight = datetime.combine(local.date() + timedelta(days=1), dt_time(), QUOTA_RESET_ZONE)
+    return max(60, int((midnight - local).total_seconds()))
+
+
+def quota_pause_seconds(exc: Exception) -> int:
+    """How long to stop asking: until the daily reset for a daily limit, else a minute."""
+    return seconds_until_daily_reset() if "PerDay" in str(exc) else QUOTA_PAUSE_SECONDS
 
 
 class GeminiTTSProvider:
@@ -77,6 +94,11 @@ class GeminiTTSProvider:
 
     # Shared by all instances (a new one is made per request).
     paused_until: float = 0.0
+
+    @classmethod
+    def paused_for(cls) -> int:
+        """Seconds left in the quota pause (0 when Gemini can be asked)."""
+        return max(0, int(cls.paused_until - time.monotonic()))
 
     def __init__(self, api_key: str, model: str, timeout_seconds: float = 20.0) -> None:
         from google import genai
@@ -115,8 +137,9 @@ class GeminiTTSProvider:
             audio = base64.b64decode(interaction.output_audio.data)
         except Exception as exc:  # network, auth, quota, unexpected shape
             if is_quota_error(exc):
-                GeminiTTSProvider.paused_until = time.monotonic() + QUOTA_PAUSE_SECONDS
-                logger.warning("speech_quota_used_up pause_seconds=%s", QUOTA_PAUSE_SECONDS)
+                pause = quota_pause_seconds(exc)
+                GeminiTTSProvider.paused_until = time.monotonic() + pause
+                logger.warning("speech_quota_used_up pause_seconds=%s", pause)
             raise TTSError(f"{type(exc).__name__}: speech generation failed") from exc
         if not audio.startswith(b"RIFF"):
             raise TTSError("speech was not a WAV file")

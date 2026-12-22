@@ -59,6 +59,24 @@ def test_failure_returns_503_so_the_app_uses_the_phone_voice(client, headers) ->
     finally:
         app.dependency_overrides.pop(get_tts_provider, None)
     assert resp.status_code == 503
+    assert "retry-after" not in resp.headers
+
+
+def test_used_up_quota_tells_the_app_how_long_to_use_the_phone_voice(
+    client, headers, monkeypatch
+) -> None:
+    import time
+
+    from app.speech import provider as module
+
+    monkeypatch.setattr(module.GeminiTTSProvider, "paused_until", time.monotonic() + 3600)
+    app.dependency_overrides[get_tts_provider] = lambda: FakeTTSProvider(error=TTSError("paused"))
+    try:
+        resp = client.post("/api/v1/speech", headers=headers, json={"text": "Hello there"})
+    finally:
+        app.dependency_overrides.pop(get_tts_provider, None)
+    assert resp.status_code == 503
+    assert 3590 <= int(resp.headers["retry-after"]) <= 3600
 
 
 def test_turned_off_returns_503(client, headers) -> None:
@@ -137,6 +155,9 @@ def test_used_up_quota_pauses_gemini_and_fails_fast(monkeypatch) -> None:
         gemini.synthesize("Happy birthday!", "woman_cheerful")
     assert len(calls) == 1
 
+    # A per-minute limit pauses for a minute only.
+    assert 55 <= module.GeminiTTSProvider.paused_for() <= 60
+
     monkeypatch.setattr(module.GeminiTTSProvider, "paused_until", 0.0)
     assert module.is_quota_error(_QuotaError())
     assert not module.is_quota_error(ValueError("bad shape"))
@@ -178,3 +199,19 @@ def test_personal_replies_are_never_saved(client, headers, fake, db_session) -> 
 def test_fixed_phrases_must_be_short(client, headers, fake) -> None:
     body = {"text": "word " * 60, "fixed": True}
     assert client.post("/api/v1/speech", headers=headers, json=body).status_code == 422
+
+
+def test_the_daily_limit_pauses_until_midnight_pacific(monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    from app.speech import provider as module
+
+    # 13:00 in Tashkent = midnight Pacific (winter): the daily quota just reset.
+    just_reset = datetime(2026, 12, 22, 8, 0, 5, tzinfo=UTC)
+    assert module.seconds_until_daily_reset(just_reset) == 24 * 3600 - 5
+    # One hour before the reset.
+    assert module.seconds_until_daily_reset(datetime(2026, 12, 22, 7, 0, tzinfo=UTC)) == 3600
+
+    daily = _QuotaError("429 quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+    assert module.quota_pause_seconds(daily) > 60
+    assert module.quota_pause_seconds(_QuotaError("429 per minute")) == 60

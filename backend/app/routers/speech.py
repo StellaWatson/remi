@@ -10,7 +10,14 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.speech import clips
-from app.speech.provider import Occasion, TTSError, TTSProvider, VoiceStyle, get_tts_provider
+from app.speech.provider import (
+    GeminiTTSProvider,
+    Occasion,
+    TTSError,
+    TTSProvider,
+    VoiceStyle,
+    get_tts_provider,
+)
 
 logger = logging.getLogger("voicetodo.speech")
 router = APIRouter(prefix="/speech", tags=["Speech"])
@@ -79,8 +86,13 @@ def speak(
         logger.warning(
             "speech_failed user_id=%s voice=%s error=%s", current_user.id, payload.voice, exc
         )
+        # While the quota is used up, tell the app how long to use the phone's voice
+        # without asking (saved phrases still play: they never reach Gemini).
+        paused = GeminiTTSProvider.paused_for()
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Natural voice is unavailable right now"
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Natural voice is unavailable right now",
+            headers={"Retry-After": str(paused)} if paused else None,
         ) from exc
     logger.info(
         "speech user_id=%s voice=%s chars=%s cached=%s",

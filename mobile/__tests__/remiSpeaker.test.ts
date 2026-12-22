@@ -85,6 +85,28 @@ describe('Remi speaker', () => {
     expect(deviceSpeak).toHaveBeenCalledTimes(2);
   });
 
+  it('after the daily limit, saved phrases stay natural and the rest is spoken at once', async () => {
+    preloadSpeech(['Remi is listening']);
+    await flush();
+    // Gemini's daily limit: the server says how long to wait (until the reset).
+    speech.mockRejectedValueOnce(new ApiError(503, 'quota', 6 * 3600));
+    speakAsRemi('Got it. Call mom tomorrow at 5.');
+    await flush();
+    expect(deviceSpeak).toHaveBeenCalledTimes(1);
+
+    // A personal reply no longer waits for the server.
+    speakAsRemi('Done. Buy bread is saved.');
+    expect(deviceSpeak).toHaveBeenCalledTimes(2);
+    // A phrase already on the phone still plays in the natural voice.
+    speakAsRemi('Remi is listening');
+    expect(players).toHaveLength(1);
+    // A fixed phrase may be saved on the server, so it is still asked for.
+    speakAsRemi('Saved!', {}, undefined, { fixed: true });
+    await flush();
+    expect(speech).toHaveBeenLastCalledWith('Saved!', 'woman_cheerful', undefined, true);
+    expect(players).toHaveLength(2);
+  });
+
   it('falls back to the phone voice when the natural voice is too slow', async () => {
     jest.useFakeTimers();
     try {

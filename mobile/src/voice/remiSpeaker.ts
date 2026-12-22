@@ -25,6 +25,12 @@ const LANGUAGE = 'en-US';
 export const NATURAL_TIMEOUT_MS = 8000;
 /** After the server says the natural voice is off/failing, don't ask again for a while. */
 const BACKOFF_MS = 5 * 60_000;
+/** A slow or unreachable server (a free host waking up): skip it briefly so replies stay quick. */
+const SLOW_BACKOFF_MS = 60_000;
+/** The server's own wait (daily quota) is honoured up to a day. */
+const MAX_BACKOFF_MS = 24 * 60 * 60_000;
+/** During a pause, a fixed phrase may still be saved on the server: wait this long at most. */
+const SAVED_PHRASE_TIMEOUT_MS = 2500;
 
 export type SpeakCallbacks = {
   /** Audio actually started (after any download). */
@@ -74,6 +80,32 @@ function fileNameFor(key: string): string {
     hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
   }
   return `remi-voice-${(hash >>> 0).toString(16)}-${key.length}.wav`;
+}
+
+/** A recording of this phrase already on the phone (no network needed), if any. */
+function localRecording(text: string, style: VoiceStyle, occasion?: Occasion): string | null {
+  const key = cacheKey(text, style, occasion);
+  const cached = memoryCache.get(key);
+  if (cached) return cached;
+  if (Platform.OS === 'web') return null;
+  try {
+    const file = new File(Paths.cache, fileNameFor(key));
+    if (!file.exists) return null;
+    memoryCache.set(key, file.uri);
+    return file.uri;
+  } catch {
+    return null;
+  }
+}
+
+/** How long to use the phone's voice without asking the server, after `error`. */
+function backoffFor(error: unknown): number {
+  if (error instanceof ApiError && error.status === 503) {
+    const wait = error.retryAfterSeconds;
+    return wait ? Math.min(wait * 1000, MAX_BACKOFF_MS) : BACKOFF_MS;
+  }
+  // Timeout or no connection.
+  return error instanceof ApiError ? 0 : SLOW_BACKOFF_MS;
 }
 
 async function audioUriFor(text: string, style: VoiceStyle, occasion?: Occasion, fixed = false): Promise<string> {
@@ -206,8 +238,18 @@ export function speakAsRemi(
     callbacks.onDone?.();
   };
 
-  const useNatural = prefs.naturalVoice && Date.now() >= naturalPausedUntil && typeof apiClient.speech === 'function';
-  if (!useNatural) {
+  const canAsk = prefs.naturalVoice && typeof apiClient.speech === 'function';
+  // Already on the phone: the natural voice plays at once, even with no quota left.
+  const local = canAsk ? localRecording(text, voice, options.occasion) : null;
+  if (local) {
+    playFile(local, finish, callbacks.onStart);
+    player = playing?.player ?? null;
+    return;
+  }
+  const paused = Date.now() < naturalPausedUntil;
+  // While paused only fixed phrases go to the server (it may have them saved);
+  // everything else is spoken by the phone right away.
+  if (!canAsk || (paused && !options.fixed)) {
     speakWithDevice(text, voice, finish, callbacks.onStart, options);
     return;
   }
@@ -218,7 +260,8 @@ export function speakAsRemi(
     audioModeSet = true;
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
   }
-  void withTimeout(audioUriFor(text, voice, options.occasion, options.fixed), NATURAL_TIMEOUT_MS)
+  const timeout = paused ? SAVED_PHRASE_TIMEOUT_MS : NATURAL_TIMEOUT_MS;
+  void withTimeout(audioUriFor(text, voice, options.occasion, options.fixed), timeout)
     .then((uri) => {
       if (id !== sequence || done) return; // stopped or replaced meanwhile
       playFile(uri, finish, callbacks.onStart);
@@ -226,8 +269,9 @@ export function speakAsRemi(
     })
     .catch((error: unknown) => {
       if (id !== sequence || done) return;
-      if (error instanceof ApiError && error.status === 503) {
-        naturalPausedUntil = Date.now() + BACKOFF_MS;
+      if (!paused) {
+        const wait = backoffFor(error);
+        if (wait > 0) naturalPausedUntil = Date.now() + wait;
       }
       speakWithDevice(text, voice, finish, callbacks.onStart, options);
     });

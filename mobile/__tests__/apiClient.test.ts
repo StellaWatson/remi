@@ -31,6 +31,36 @@ describe('ApiClient', () => {
     token_type: 'bearer',
   };
 
+  it('reads the Retry-After wait from a 503', async () => {
+    const fetchImpl = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ detail: 'Natural voice is unavailable right now' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '3600' },
+        }),
+    );
+    const client = new ApiClient({ baseUrl: 'http://example.test', tokenStore: tokenStore(tokens), fetchImpl });
+    const error = await client.speech('Hi', 'woman_cheerful').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).retryAfterSeconds).toBe(3600);
+  });
+
+  it('wakes a sleeping server without ever throwing', async () => {
+    const fetchImpl = jest.fn(async () => jsonResponse(200, { status: 'ok' }));
+    const client = new ApiClient({ baseUrl: 'http://example.test/', tokenStore: tokenStore(), fetchImpl });
+    await expect(client.wakeServer()).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledWith('http://example.test/health', expect.any(Object));
+
+    const offline = new ApiClient({
+      baseUrl: 'http://example.test',
+      tokenStore: tokenStore(),
+      fetchImpl: jest.fn(async () => {
+        throw new TypeError('Network request failed');
+      }),
+    });
+    await expect(offline.wakeServer()).resolves.toBe(false);
+  });
+
   it('attaches bearer auth and returns JSON', async () => {
     const fetchImpl = jest.fn(async (_url: string, init?: RequestInit) => {
       expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer access-1');

@@ -27,12 +27,15 @@ import { isTempId } from '@/src/api/types';
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
+  /** From a Retry-After header: how long the server asks us to wait, in seconds. */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, retryAfterSeconds: number | null = null) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -65,6 +68,8 @@ export type ApiClientOptions = {
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** A free host can take about a minute to start a sleeping server. */
+const WAKE_TIMEOUT_MS = 90_000;
 
 function extractDetail(payload: unknown): string {
   if (payload && typeof payload === 'object' && 'detail' in payload) {
@@ -99,6 +104,24 @@ export class ApiClient {
     this.tokenStore = options.tokenStore;
     this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  /**
+   * Wakes a sleeping server (free hosting stops it after ~15 idle minutes and takes
+   * about a minute to start). Fired when the app opens, so the server is up by the
+   * time the user speaks. Never throws.
+   */
+  async wakeServer(timeoutMs = WAKE_TIMEOUT_MS): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}/health`, { signal: controller.signal });
+      return response.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   setSessionExpiredHandler(handler: (() => void) | null): void {
@@ -144,7 +167,12 @@ export class ApiClient {
       }
 
       if (!response.ok) {
-        throw new ApiError(response.status, extractDetail(payload));
+        const retryAfter = Number(response.headers?.get?.('Retry-After'));
+        throw new ApiError(
+          response.status,
+          extractDetail(payload),
+          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+        );
       }
       return payload as T;
     } catch (error) {
