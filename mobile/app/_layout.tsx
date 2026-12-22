@@ -6,7 +6,7 @@ import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import 'react-native-reanimated';
@@ -47,6 +47,15 @@ export default function RootLayout() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    // The free server sleeps when idle: wake it now and whenever the app comes back.
+    void apiClient.wakeServer();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void apiClient.wakeServer();
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     // Find Remi's voices early so the first reply already uses the chosen one.

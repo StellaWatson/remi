@@ -1,0 +1,29 @@
+# Render Blueprint for the VoiceTodo API (free plan, for testing with real users).
+# The database is Neon's free Postgres, not Render's: Render's free database is
+# deleted 30 days after it is created. See backend/README.md "Deploy to Render".
+services:
+  - type: web
+    name: remi-api
+    runtime: docker
+    plan: free
+    # Closest Render region to Uzbekistan; it cannot be changed later.
+    region: frankfurt
+    branch: deploy/railway
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /ready
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Neon connection string (postgresql://...?sslmode=require), asked once on creation.
+      - key: DATABASE_URL
+        sync: false
+      # Asked once on creation; Remi works without it (rules only, phone voice).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gemini-flash-lite-latest
+      # A random secret Render makes once (256-bit, base64).
+      - key: JWT_SECRET_KEY
+        generateValue: true

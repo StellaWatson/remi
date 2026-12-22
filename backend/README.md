@@ -121,6 +121,36 @@ supports, not an independent benchmark. It was built alongside the parser, so
 phrasings are expected to be low confidence and can be escalated to the LLM
 when a key is configured.
 
+## Deploy to Render (free, for testing)
+
+`render.yaml` (repo root) describes the API service: Docker, root `backend`, health
+check `/ready`, Frankfurt region, deploys on every push to `deploy/railway`.
+`start.sh` runs `alembic upgrade head` on each start, so no pre-deploy step is
+needed (Render's free plan has none).
+
+1. **Database (Neon, free):** create a project at neon.tech in the AWS Frankfurt
+   region and copy its connection string (`postgresql://...?sslmode=require`).
+   Don't use Render's free Postgres: it is deleted 30 days after creation.
+2. **API (Render):** New > Blueprint, pick this repo. Render reads `render.yaml`
+   and asks for `DATABASE_URL` (the Neon string) and `GEMINI_API_KEY` (optional).
+   `JWT_SECRET_KEY` is generated.
+3. Open `https://<service>.onrender.com/ready`, then set
+   `EXPO_PUBLIC_API_URL=https://<service>.onrender.com` for the app.
+4. Payments: add the Click/Payme variables in the service's Environment tab when
+   the merchant accounts are ready (see the payments section).
+
+Free plan limits (render.com/docs/free):
+- The service sleeps after 15 minutes without requests and needs about a minute
+  to wake. The app pings `/health` when it opens or comes back to the foreground,
+  so the server is usually awake by the time the user speaks.
+- 750 free instance hours per month per workspace (sleeping time doesn't count).
+- Click/Payme callbacks to a sleeping server can time out; test payments right
+  after opening the app, and move to a paid instance before real sales.
+- Gemini's free speech quota (10 natural replies a day) is shared by all users.
+  After it runs out the server pauses Gemini until the reset (midnight Pacific) and
+  tells the app how long; replies then use the phone's voice at once, while phrases
+  already saved keep the natural voice.
+
 ## Deploy to Railway
 
 The repo is a monorepo, so Railway must be pointed at this folder. It then builds
