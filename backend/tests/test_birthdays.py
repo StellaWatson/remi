@@ -18,7 +18,12 @@ from app.speech.provider import FakeTTSProvider, TTSError, get_tts_provider
 def _register(client: TestClient, email: str = "pat@example.com", name: str | None = "Aziz"):
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "first-password-1", "timezone": "Asia/Tashkent"},
+        json={
+            "email": email,
+            "password": "first-password-1",
+            "timezone": "Asia/Tashkent",
+            "birth_date": "1995-05-17",
+        },
     )
     assert resp.status_code == 201
     headers = {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}

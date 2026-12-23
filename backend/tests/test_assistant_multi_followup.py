@@ -179,7 +179,12 @@ def test_a_complete_new_request_replaces_the_old_one() -> None:
 def test_endpoint_accepts_previous_text(client: TestClient) -> None:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": "follow@example.com", "password": "strong-password-123", "timezone": TZ},
+        json={
+            "email": "follow@example.com",
+            "password": "strong-password-123",
+            "timezone": TZ,
+            "birth_date": "1995-05-17",
+        },
     )
     headers = {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
     app.dependency_overrides[get_llm_provider] = lambda: None

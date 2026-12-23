@@ -164,7 +164,12 @@ def test_block_end_must_be_after_start() -> None:
 def test_endpoint_returns_plan_and_saves_nothing(client: TestClient, db_session) -> None:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": "plan@example.com", "password": "strong-password-123", "timezone": TZ},
+        json={
+            "email": "plan@example.com",
+            "password": "strong-password-123",
+            "timezone": TZ,
+            "birth_date": "1995-05-17",
+        },
     )
     headers = {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
     app.dependency_overrides[get_llm_provider] = lambda: None

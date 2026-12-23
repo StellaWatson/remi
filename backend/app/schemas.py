@@ -36,12 +36,35 @@ class HealthOut(BaseModel):
     environment: str
 
 
+# Remi is for people aged 5 to 120; anything else is a typo.
+MIN_AGE_YEARS = 5
+MAX_AGE_YEARS = 120
+
+
+def _validate_birth_date(value: date) -> date:
+    """Reject future dates and impossible ages (a calendar date, no timezone)."""
+    today = datetime.now(UTC).date()
+    years = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
+    if value > today:
+        raise ValueError("Birth date cannot be in the future")
+    if years < MIN_AGE_YEARS or years > MAX_AGE_YEARS:
+        raise ValueError(f"Age must be between {MIN_AGE_YEARS} and {MAX_AGE_YEARS} years")
+    return value
+
+
 class RegisterRequest(BaseModel):
     """Payload to register a new user account."""
 
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
     timezone: str = Field(default="UTC", max_length=64)
+    # Required: Remi wishes the user a happy birthday on the day.
+    birth_date: date
+
+    @field_validator("birth_date")
+    @classmethod
+    def check_birth_date(cls, value: date) -> date:
+        return _validate_birth_date(value)
 
     @field_validator("email")
     @classmethod
@@ -95,6 +118,8 @@ class UserOut(BaseModel):
     email: str
     display_name: str | None = None
     timezone: str
+    # None only for accounts made before sign-up asked for it.
+    birth_date: date | None = None
     created_at: datetime
 
 
@@ -103,6 +128,13 @@ class ProfileUpdate(BaseModel):
 
     display_name: str | None = Field(default=None, max_length=80)
     timezone: str | None = Field(default=None, max_length=64)
+    # Can be set or corrected, not removed.
+    birth_date: date | None = None
+
+    @field_validator("birth_date")
+    @classmethod
+    def check_birth_date(cls, value: date | None) -> date | None:
+        return None if value is None else _validate_birth_date(value)
 
     @field_validator("display_name")
     @classmethod

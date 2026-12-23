@@ -20,7 +20,12 @@ def _register_and_headers(
 ) -> dict[str, str]:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "strong-password-123", "timezone": tz},
+        json={
+            "email": email,
+            "password": "strong-password-123",
+            "timezone": tz,
+            "birth_date": "1995-05-17",
+        },
     )
     assert resp.status_code == 201
     token = resp.json()["tokens"]["access_token"]

@@ -47,6 +47,13 @@ def update_profile(
                 detail="Timezone cannot be empty",
             )
         current_user.timezone = payload.timezone
+    if "birth_date" in fields:
+        if payload.birth_date is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Birth date cannot be removed",
+            )
+        current_user.birth_date = payload.birth_date
     db.commit()
     db.refresh(current_user)
     return UserOut.model_validate(current_user)

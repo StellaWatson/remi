@@ -110,6 +110,10 @@ export default function RootLayout() {
 function RootNavigator() {
   const theme = useTheme();
   const status = useAuthStore((state) => state.status);
+  // Accounts made before sign-up asked for a birth date answer once, online.
+  const needsBirthDate = useAuthStore(
+    (state) => state.status === 'signedIn' && state.profileChecked && !state.user?.birth_date,
+  );
   useSyncEngine();
 
   const navigationTheme = {
@@ -137,7 +141,11 @@ function RootNavigator() {
           headerTitleStyle: { fontFamily: fonts.bold, fontSize: 18 },
         }}
       >
-        <Stack.Protected guard={status === 'signedIn'}>
+        <Stack.Protected guard={needsBirthDate}>
+          <Stack.Screen name="birth-date" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        <Stack.Protected guard={status === 'signedIn' && !needsBirthDate}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="task/new"

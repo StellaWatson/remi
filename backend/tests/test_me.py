@@ -10,7 +10,12 @@ from app.models import RefreshToken
 def _register(client: TestClient, email: str = "pat@example.com") -> dict:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "first-password-1", "timezone": "Asia/Tashkent"},
+        json={
+            "email": email,
+            "password": "first-password-1",
+            "timezone": "Asia/Tashkent",
+            "birth_date": "1995-05-17",
+        },
     )
     assert resp.status_code == 201
     return resp.json()

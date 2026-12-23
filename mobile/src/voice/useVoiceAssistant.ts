@@ -5,12 +5,13 @@ import {
 } from 'expo-speech-recognition';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { SPEECH_LANGUAGE } from '@/src/voice/speechLanguage';
 
 import { apiClient } from '@/src/api';
 import { ApiError, NetworkError } from '@/src/api/client';
 import type { Task } from '@/src/api/types';
 import { useAuthStore } from '@/src/auth/authStore';
-import { fmt, stringsFor, useLanguage, type Language, type Strings } from '@/src/i18n';
+import { fmt, stringsFor, useLanguage, type Strings } from '@/src/i18n';
 import { queryClient } from '@/src/query/client';
 import { createTask } from '@/src/tasks/actions';
 import { taskKeys } from '@/src/tasks/keys';
@@ -75,8 +76,7 @@ export type VoiceState = {
 /** The server accepts up to 500 characters of previous context. */
 const MAX_CONTEXT = 500;
 
-/** What the phone listens for and speaks: Remi uses the app's language. */
-export const SPEECH_LANGUAGE: Record<Language, string> = { en: 'en-US', ru: 'ru-RU', uz: 'uz-UZ' };
+export { SPEECH_LANGUAGE };
 
 /** How long a pause may last before Remi decides you have finished talking. */
 export const SILENCE_MS = 3000;

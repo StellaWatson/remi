@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 def _headers(client: TestClient, email: str = "progress@example.com") -> dict[str, str]:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": email,
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     )
     return {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
 

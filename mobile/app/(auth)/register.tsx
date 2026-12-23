@@ -5,16 +5,19 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthError, useAuthStore } from '@/src/auth/authStore';
+import { BirthDateFields, type BirthDateParts } from '@/src/components/BirthDateFields';
 import { Remi } from '@/src/components/Remi';
 import { TimezonePicker } from '@/src/components/TimezonePicker';
 import { Group, ListHeader, NavBar, Notice } from '@/src/components/ui/Ant';
 import { Button } from '@/src/components/ui/Button';
 import { TextField } from '@/src/components/ui/TextField';
+import { useStrings } from '@/src/i18n';
 import { openPrivacyPolicy } from '@/src/legal';
 import { fonts, spacing, useTheme } from '@/src/theme';
 import { SageBackground } from '@/src/components/SageBackground';
 import {
   deviceTimezone,
+  parseBirthDate,
   validateEmail,
   validatePassword,
   validateTimezone,
@@ -24,35 +27,45 @@ export default function RegisterScreen() {
   const theme = useTheme();
   const router = useRouter();
   const signUp = useAuthStore((state) => state.signUp);
+  const b = useStrings().birthDate;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [timezone, setTimezone] = useState(deviceTimezone());
+  const [birth, setBirth] = useState<BirthDateParts>({ day: '', month: '', year: '' });
   const [errors, setErrors] = useState<{
     email?: string | null;
     password?: string | null;
     timezone?: string | null;
+    birthDate?: string | null;
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [emailTaken, setEmailTaken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
+    const birthDate = parseBirthDate(birth.day, birth.month, birth.year);
     const nextErrors = {
       email: validateEmail(email),
       password: validatePassword(password),
       timezone: validateTimezone(timezone),
+      birthDate: 'problem' in birthDate ? b[birthDate.problem] : null,
     };
     setErrors(nextErrors);
     setFormError(null);
     setEmailTaken(false);
-    if (nextErrors.email || nextErrors.password || nextErrors.timezone) {
+    if (nextErrors.email || nextErrors.password || nextErrors.timezone || !('value' in birthDate)) {
       return;
     }
 
     setSubmitting(true);
     try {
-      await signUp({ email: email.trim(), password, timezone: timezone.trim() });
+      await signUp({
+        email: email.trim(),
+        password,
+        timezone: timezone.trim(),
+        birth_date: birthDate.value,
+      });
     } catch (error) {
       if (error instanceof AuthError && error.status === 409) {
         setEmailTaken(true);
@@ -125,6 +138,23 @@ export default function RegisterScreen() {
               error={errors.password}
             />
           </Group>
+
+          <ListHeader>{b.section}</ListHeader>
+          <Group>
+            <BirthDateFields
+              value={birth}
+              onChange={(value) => {
+                setBirth(value);
+                if (errors.birthDate) setErrors((prev) => ({ ...prev, birthDate: null }));
+              }}
+            />
+          </Group>
+          <Text
+            style={[styles.footnote, { color: errors.birthDate ? theme.danger : theme.textMuted }]}
+            testID="birth-date-note"
+          >
+            {errors.birthDate ?? b.hint}
+          </Text>
 
           <ListHeader>Region</ListHeader>
           <Group>

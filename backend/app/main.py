@@ -15,6 +15,8 @@ from app.db import get_db
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
 from app.routers import (
+    admin,
+    admin_page,
     assistant,
     auth,
     birthdays,
@@ -89,6 +91,9 @@ def create_app() -> FastAPI:
     # Public pages for the app stores (no /api prefix, no login).
     application.include_router(legal.router)
     application.include_router(surprise_page.router)
+    # Admin: JSON API (admins only) and the web page that uses it.
+    application.include_router(admin.router, prefix="/api/v1")
+    application.include_router(admin_page.router)
     return application
 
 

@@ -84,6 +84,11 @@ def seconds_until_daily_reset(now: datetime | None = None) -> int:
     return max(60, int((midnight - local).total_seconds()))
 
 
+def _quota_day() -> str:
+    """Gemini's quota day: the calendar date in Pacific time."""
+    return datetime.now(QUOTA_RESET_ZONE).date().isoformat()
+
+
 def quota_pause_seconds(exc: Exception) -> int:
     """How long to stop asking: until the daily reset for a daily limit, else a minute."""
     return seconds_until_daily_reset() if "PerDay" in str(exc) else QUOTA_PAUSE_SECONDS
@@ -94,6 +99,15 @@ class GeminiTTSProvider:
 
     # Shared by all instances (a new one is made per request).
     paused_until: float = 0.0
+    # Natural voices made by this server process in the current quota day (Pacific),
+    # for the admin page. Resets on restart; Gemini's own count is the real one.
+    made_today: int = 0
+    made_on: str = ""
+
+    @classmethod
+    def count_made(cls) -> int:
+        """Voices made today by this process (0 after the daily reset)."""
+        return cls.made_today if cls.made_on == _quota_day() else 0
 
     @classmethod
     def paused_for(cls) -> int:
@@ -143,6 +157,10 @@ class GeminiTTSProvider:
             raise TTSError(f"{type(exc).__name__}: speech generation failed") from exc
         if not audio.startswith(b"RIFF"):
             raise TTSError("speech was not a WAV file")
+        today = _quota_day()
+        if GeminiTTSProvider.made_on != today:
+            GeminiTTSProvider.made_on, GeminiTTSProvider.made_today = today, 0
+        GeminiTTSProvider.made_today += 1
         return audio
 
 

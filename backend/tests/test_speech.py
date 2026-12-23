@@ -14,7 +14,12 @@ from app.speech.provider import VOICES, FakeTTSProvider, TTSError, get_tts_provi
 def headers(client: TestClient) -> dict[str, str]:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": "voice@example.com", "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": "voice@example.com",
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     )
     return {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
 
@@ -169,7 +174,12 @@ def test_fixed_phrases_are_saved_for_everyone_and_survive_a_restart(client, head
     audio_cache.clear()  # a restart or a new deploy forgets memory
     other = client.post(
         "/api/v1/auth/register",
-        json={"email": "other@example.com", "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": "other@example.com",
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     )
     other_headers = {"Authorization": f"Bearer {other.json()['tokens']['access_token']}"}
     again = client.post("/api/v1/speech", headers=other_headers, json=body)

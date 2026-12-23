@@ -47,6 +47,8 @@ export interface AuthUser {
   /** Optional name shown in the app; null until the user sets one. */
   display_name?: string | null;
   timezone: string;
+  /** YYYY-MM-DD; null only for accounts made before sign-up asked for it. */
+  birth_date?: string | null;
   created_at: string;
 }
 
@@ -65,6 +67,8 @@ export interface RegisterInput {
   email: string;
   password: string;
   timezone: string;
+  /** YYYY-MM-DD, required. */
+  birth_date: string;
 }
 
 export interface LoginInput {
@@ -159,6 +163,8 @@ export interface ProfileUpdate {
   /** Empty string clears the name. */
   display_name?: string;
   timezone?: string;
+  /** YYYY-MM-DD; can be set or changed, not removed. */
+  birth_date?: string;
 }
 
 export interface PasswordChangeInput {

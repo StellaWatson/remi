@@ -24,6 +24,9 @@ services:
         sync: false
       - key: LLM_MODEL
         value: gemini-flash-lite-latest
+      # Comma-separated emails allowed into /admin, asked once on creation.
+      - key: ADMIN_EMAILS
+        sync: false
       # A random secret Render makes once (256-bit, base64).
       - key: JWT_SECRET_KEY
         generateValue: true

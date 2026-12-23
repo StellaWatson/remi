@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Remi admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/admin/admin.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Remi admin</h1>
+    <button id="sign-out" class="link" hidden>Sign out</button>
+  </header>
+
+  <main>
+    <section id="login" class="card narrow" hidden>
+      <h2>Sign in</h2>
+      <p class="muted">Use your Remi account. Only emails listed in ADMIN_EMAILS can open this page.</p>
+      <form id="login-form">
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Sign in</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <div id="app" hidden>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="stats" aria-selected="true">Stats</button>
+        <button role="tab" data-tab="users" aria-selected="false">Users</button>
+        <button role="tab" data-tab="birthdays" aria-selected="false">Birthdays &amp; payments</button>
+      </nav>
+      <p id="status" class="muted" role="status"></p>
+
+      <section data-panel="stats">
+        <div class="grid" id="stat-cards"></div>
+        <div class="card">
+          <h2>Sign-ups, last 14 days</h2>
+          <div id="signups" class="bars"></div>
+        </div>
+      </section>
+
+      <section data-panel="users" hidden>
+        <form id="search" class="row">
+          <input name="q" type="search" placeholder="Search email or name" aria-label="Search users">
+          <button type="submit">Search</button>
+        </form>
+        <div class="card table-wrap">
+          <table>
+            <thead><tr>
+              <th>Email</th><th>Name</th><th>Birth date</th><th>Joined</th>
+              <th>Tasks</th><th>Friends' birthdays</th><th>Paid orders</th><th>Status</th><th></th>
+            </tr></thead>
+            <tbody id="users"></tbody>
+          </table>
+        </div>
+        <div class="row pager">
+          <button id="prev">Previous</button>
+          <span id="page" class="muted"></span>
+          <button id="next">Next</button>
+        </div>
+      </section>
+
+      <section data-panel="birthdays" hidden>
+        <div class="grid" id="birthday-cards"></div>
+        <div class="card table-wrap">
+          <h2>Recent orders</h2>
+          <table>
+            <thead><tr>
+              <th>No.</th><th>User</th><th>What</th><th>Provider</th><th>Amount</th>
+              <th>Status</th><th>Created</th><th>Paid</th>
+            </tr></thead>
+            <tbody id="orders"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

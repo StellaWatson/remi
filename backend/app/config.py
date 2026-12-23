@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Public address used in surprise links (e.g. https://remi.uz). When unset,
     # links use the address the request came in on.
     PUBLIC_BASE_URL: str | None = None
+    # Comma-separated emails of the accounts that may open /admin (they sign in with
+    # their normal Remi password). Empty: nobody can.
+    ADMIN_EMAILS: str = ""
     # Where the "Start with Remi" button on surprise pages leads (store link).
     APP_DOWNLOAD_URL: str | None = None
     # Link scheme of the mobile app, used by the "back to Remi" button after paying.
@@ -172,6 +175,13 @@ class Settings(BaseSettings):
     @property
     def click_ready(self) -> bool:
         return bool(self.CLICK_SERVICE_ID and self.CLICK_MERCHANT_ID and self.CLICK_SECRET_KEY)
+
+
+def admin_emails(settings: "Settings") -> frozenset[str]:
+    """The ADMIN_EMAILS list, lower-cased."""
+    return frozenset(
+        email.strip().lower() for email in settings.ADMIN_EMAILS.split(",") if email.strip()
+    )
 
 
 @lru_cache

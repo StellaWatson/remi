@@ -11,6 +11,8 @@ from app.security import decode_access_token
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
+ACCOUNT_DISABLED = "This account has been disabled"
+
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
@@ -40,4 +42,6 @@ def get_current_user(
             detail="User no longer exists",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.disabled_at is not None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_DISABLED)
     return user

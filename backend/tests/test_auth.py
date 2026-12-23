@@ -19,6 +19,7 @@ def test_register_and_login_flow(client: TestClient, db_session: Session) -> Non
             "email": "  Alex@Example.com ",
             "password": "strong-password-123",
             "timezone": "Asia/Tashkent",
+            "birth_date": "1995-05-17",
         },
     )
     assert resp.status_code == 201
@@ -40,6 +41,7 @@ def test_register_and_login_flow(client: TestClient, db_session: Session) -> Non
             "email": "alex@example.com",
             "password": "another-password-123",
             "timezone": "UTC",
+            "birth_date": "1995-05-17",
         },
     )
     assert dup_resp.status_code == 409
@@ -65,13 +67,19 @@ def test_register_validation_errors(client: TestClient) -> None:
             "email": "u@example.com",
             "password": "strong-password-123",
             "timezone": "Mars/Phobos",
+            "birth_date": "1995-05-17",
         },
     )
     assert bad_tz.status_code == 422
 
     short_pw = client.post(
         "/api/v1/auth/register",
-        json={"email": "u@example.com", "password": "short", "timezone": "UTC"},
+        json={
+            "email": "u@example.com",
+            "password": "short",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     )
     assert short_pw.status_code == 422
 
@@ -83,6 +91,7 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient) -> None:
             "email": "rotate@example.com",
             "password": "strong-password-123",
             "timezone": "UTC",
+            "birth_date": "1995-05-17",
         },
     ).json()
     refresh_1 = reg["tokens"]["refresh_token"]
@@ -107,7 +116,12 @@ def test_expired_and_invalid_refresh_tokens(client: TestClient, db_session: Sess
 
     reg = client.post(
         "/api/v1/auth/register",
-        json={"email": "exp@example.com", "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": "exp@example.com",
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     ).json()
     raw_refresh = reg["tokens"]["refresh_token"]
     token_row = db_session.scalar(
@@ -124,11 +138,21 @@ def test_expired_and_invalid_refresh_tokens(client: TestClient, db_session: Sess
 def test_logout_revokes_own_family_only(client: TestClient) -> None:
     user_a = client.post(
         "/api/v1/auth/register",
-        json={"email": "a@example.com", "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": "a@example.com",
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     ).json()
     user_b = client.post(
         "/api/v1/auth/register",
-        json={"email": "b@example.com", "password": "strong-password-123", "timezone": "UTC"},
+        json={
+            "email": "b@example.com",
+            "password": "strong-password-123",
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     ).json()
 
     # Unauthenticated logout fails.

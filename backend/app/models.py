@@ -2,10 +2,11 @@
 
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -75,6 +76,11 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    # Asked at sign-up (accounts made before that are asked once in the app), so
+    # Remi can wish the user a happy birthday. A calendar date: no timezone.
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Set by an admin: the account can't sign in or use the API until re-enabled.
+    disabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
     tasks: Mapped[list["Task"]] = relationship(

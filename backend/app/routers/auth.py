@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.deps import get_current_user
+from app.deps import ACCOUNT_DISABLED, get_current_user
 from app.models import RefreshToken, User
 from app.schemas import (
     AuthResponse,
@@ -76,6 +76,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
         email=payload.email,
         password_hash=hash_password(payload.password),
         timezone=payload.timezone,
+        birth_date=payload.birth_date,
     )
     db.add(user)
     db.flush()
@@ -95,6 +96,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    if user.disabled_at is not None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_DISABLED)
 
     tokens = _issue_token_pair(db, user.id)
     db.commit()
@@ -129,6 +132,11 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token expired",
         )
+
+    if token_row.user.disabled_at is not None:
+        _revoke_family(db, token_row.family_id, now)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_DISABLED)
 
     token_row.revoked_at = now
     new_tokens = _issue_token_pair(db, token_row.user_id, family_id=token_row.family_id)

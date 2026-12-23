@@ -334,7 +334,12 @@ def test_untrusted_text_is_still_data_in_russian() -> None:
 def test_api_accepts_the_language(client: TestClient) -> None:
     registered = client.post(
         "/api/v1/auth/register",
-        json={"email": "uz@example.com", "password": "strong-password-123", "timezone": TZ},
+        json={
+            "email": "uz@example.com",
+            "password": "strong-password-123",
+            "timezone": TZ,
+            "birth_date": "1995-05-17",
+        },
     )
     auth_headers = {"Authorization": f"Bearer {registered.json()['tokens']['access_token']}"}
     app.dependency_overrides[get_llm_provider] = lambda: None

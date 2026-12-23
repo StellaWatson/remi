@@ -53,5 +53,5 @@ export function useRemiPlayback() {
     [],
   );
 
-  return { state, toggle, stop };
+  return { state, play, toggle, stop };
 }

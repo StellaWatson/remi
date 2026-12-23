@@ -128,7 +128,7 @@ describe('ApiClient', () => {
       fetchImpl: jest.fn(async () => jsonResponse(409, { detail: 'Email is already registered' })),
     });
 
-    await expect(client.register({ email: 'a@b.com', password: 'password123', timezone: 'UTC' })).rejects.toMatchObject({
+    await expect(client.register({ email: 'a@b.com', password: 'password123', timezone: 'UTC', birth_date: '1995-05-17' })).rejects.toMatchObject({
       name: 'ApiError',
       status: 409,
       message: 'Email is already registered',

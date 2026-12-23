@@ -11,8 +11,16 @@ export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 type AuthState = {
   status: AuthStatus;
   user: AuthUser | null;
+  /**
+   * True once this session's profile came from the server (sign-in, sign-up, or a
+   * refresh after startup). A stored profile can be out of date, so questions like
+   * "When is your birthday?" wait for this; offline they are never asked.
+   */
+  profileChecked: boolean;
   /** Restore the stored session once at startup. */
   hydrate: () => Promise<void>;
+  /** Reload the profile from the server (quietly does nothing offline). */
+  refreshProfile: () => Promise<void>;
   signIn: (input: LoginInput) => Promise<void>;
   signUp: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
@@ -60,20 +68,33 @@ export function describeAuthError(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   status: 'loading',
   user: null,
+  profileChecked: false,
 
   async hydrate(): Promise<void> {
     try {
       const { tokens, user } = await tokenStore.hydrate();
       if (tokens && user) {
-        set({ status: 'signedIn', user });
+        set({ status: 'signedIn', user, profileChecked: false });
+        void get().refreshProfile();
       } else {
         set({ status: 'signedOut', user: null });
       }
     } catch {
       set({ status: 'signedOut', user: null });
+    }
+  },
+
+  async refreshProfile(): Promise<void> {
+    try {
+      const user = await apiClient.getProfile();
+      if (get().status !== 'signedIn') return;
+      await tokenStore.setUser(user);
+      set({ user, profileChecked: true });
+    } catch {
+      // Offline or the server is waking up: keep the stored profile.
     }
   },
 
@@ -83,7 +104,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
     await tokenStore.setSession(session);
     await resetLocalData();
-    set({ status: 'signedIn', user: session.user });
+    set({ status: 'signedIn', user: session.user, profileChecked: true });
   },
 
   async signUp(input: RegisterInput): Promise<void> {
@@ -92,7 +113,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
     await tokenStore.setSession(session);
     await resetLocalData();
-    set({ status: 'signedIn', user: session.user });
+    set({ status: 'signedIn', user: session.user, profileChecked: true });
   },
 
   async signOut(): Promise<void> {

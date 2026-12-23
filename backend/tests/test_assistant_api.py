@@ -13,7 +13,12 @@ NOW = "2026-12-14T09:00:00Z"  # Monday 14:00 in Tashkent
 def _headers(client: TestClient, email: str = "assistant@example.com") -> dict[str, str]:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "strong-password-123", "timezone": "Asia/Tashkent"},
+        json={
+            "email": email,
+            "password": "strong-password-123",
+            "timezone": "Asia/Tashkent",
+            "birth_date": "1995-05-17",
+        },
     )
     assert resp.status_code == 201
     return {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}

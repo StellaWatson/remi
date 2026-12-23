@@ -121,6 +121,19 @@ supports, not an independent benchmark. It was built alongside the parser, so
 phrasings are expected to be low confidence and can be escalated to the LLM
 when a key is configured.
 
+## Admin page
+
+`/admin` (for example `https://remi-api-4nv8.onrender.com/admin`) shows users, stats,
+birthday surprises and payments, and can disable, re-enable or delete an account.
+
+- Access: set `ADMIN_EMAILS` (comma-separated) on the server. Those accounts sign in
+  on the page with their normal Remi password; everyone else gets 403.
+- Privacy: counts and account details only. No task text, wishes, friends' names or
+  spoken words.
+- Deleting asks for the account's email again; admins can't disable or delete
+  themselves. "Natural voices today" counts this server process since the daily
+  reset (midnight Pacific) and restarts with the server.
+
 ## Deploy to Render (free, for testing)
 
 `render.yaml` (repo root) describes the API service: Docker, root `backend`, health

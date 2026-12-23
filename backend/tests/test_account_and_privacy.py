@@ -12,7 +12,12 @@ PASSWORD = "strong-password-123"
 def _register(client: TestClient, email: str) -> dict[str, str]:
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": PASSWORD, "timezone": "UTC"},
+        json={
+            "email": email,
+            "password": PASSWORD,
+            "timezone": "UTC",
+            "birth_date": "1995-05-17",
+        },
     )
     assert resp.status_code == 201, resp.text
     return {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
