@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Date,
     DateTime,
     Float,
@@ -95,6 +96,10 @@ class User(Base):
     outfit: Mapped["RemiOutfit | None"] = relationship(cascade="all, delete-orphan")
     birthdays: Mapped[list["Birthday"]] = relationship(cascade="all, delete-orphan")
     orders: Mapped[list["Order"]] = relationship(cascade="all, delete-orphan")
+    push_subscriptions: Mapped[list["PushSubscription"]] = relationship(
+        cascade="all, delete-orphan"
+    )
+    reminder_logs: Mapped[list["ReminderLog"]] = relationship(cascade="all, delete-orphan")
 
 
 class RefreshToken(Base):
@@ -354,3 +359,56 @@ class LivePing(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     message: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+
+class PushSubscription(Base):
+    """A browser's web push address for one user (one row per installed app/browser).
+
+    `endpoint` is the push service URL; `p256dh` and `auth` are the browser's keys
+    that encrypt each message, so only that browser can read it.
+    """
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True, nullable=False)
+    p256dh: Mapped[str] = mapped_column(String(200), nullable=False)
+    auth: Mapped[str] = mapped_column(String(100), nullable=False)
+    # App language when the user turned reminders on: en, ru or uz.
+    language: Mapped[str] = mapped_column(String(5), nullable=False, default="en")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+
+class ReminderLog(Base):
+    """One notification that was sent (or tried), so it is never sent twice.
+
+    `kind` is task, birthday or my_birthday; `ref_id` the task, birthday or user;
+    `fire_key` the moment it is for (the task's due time, or the local date), so a
+    snoozed task or next year's birthday gets a new row.
+    """
+
+    __tablename__ = "reminders_log"
+    __table_args__ = (
+        UniqueConstraint("kind", "ref_id", "fire_key", name="uq_reminders_log_once"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    ref_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    fire_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    fired_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="webpush")

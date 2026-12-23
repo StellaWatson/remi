@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
+from app.notifications.loop import start_reminder_loop
 from app.routers import (
     admin,
     admin_page,
@@ -22,6 +23,7 @@ from app.routers import (
     birthdays,
     legal,
     me,
+    notifications,
     payments,
     speech,
     surprise_page,
@@ -39,7 +41,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.LOG_LEVEL)
     logger.info("Starting %s in %s mode", settings.APP_NAME, settings.APP_ENV)
+    reminders = start_reminder_loop()
     yield
+    if reminders is not None:
+        reminders.cancel()
     logger.info("Shutting down %s", settings.APP_NAME)
 
 
@@ -87,6 +92,7 @@ def create_app() -> FastAPI:
     application.include_router(wardrobe.router, prefix="/api/v1")
     application.include_router(birthdays.router, prefix="/api/v1")
     application.include_router(payments.router, prefix="/api/v1")
+    application.include_router(notifications.router, prefix="/api/v1")
     application.include_router(payments.callbacks)
     # Public pages for the app stores (no /api prefix, no login).
     application.include_router(legal.router)

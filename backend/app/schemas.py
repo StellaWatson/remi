@@ -485,3 +485,66 @@ class PaymentProvidersOut(BaseModel):
     providers: list[PaymentProvider]
     # True while payments go to test environments or the pretend checkout.
     test_mode: bool
+
+
+# The server posts to the push address a browser gives it, so only the real push
+# services are accepted (no requests to other hosts on the browser's say-so).
+PUSH_SERVICE_HOSTS = (
+    "fcm.googleapis.com",  # Chrome, Edge on Android, Samsung Internet
+    "updates.push.services.mozilla.com",  # Firefox
+    "push.services.mozilla.com",
+    "web.push.apple.com",  # Safari and iPhone home-screen apps
+    "notify.windows.com",  # Edge on Windows
+)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=16, max_length=200)
+    auth: str = Field(min_length=8, max_length=100)
+
+
+class PushSubscriptionIn(BaseModel):
+    """A browser's PushSubscription (from pushManager.subscribe), plus the app language."""
+
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+    language: Literal["en", "ru", "uz"] = "en"
+
+    @field_validator("endpoint")
+    @classmethod
+    def known_push_service(cls, value: str) -> str:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower()
+        allowed = any(host == h or host.endswith("." + h) for h in PUSH_SERVICE_HOSTS)
+        if parts.scheme != "https" or not allowed or parts.port not in (None, 443):
+            raise ValueError("Not a supported push service address")
+        return value
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+class PushConfigOut(BaseModel):
+    """Whether the server can send notifications, and the key browsers subscribe with."""
+
+    enabled: bool
+    public_key: str | None
+
+
+class PushStatusOut(BaseModel):
+    """How many browsers this account gets reminders in."""
+
+    subscriptions: int
+
+
+class PushTestOut(BaseModel):
+    sent: int
+
+
+class NotificationRunOut(BaseModel):
+    sent: int
+    failed: int
+    removed: int

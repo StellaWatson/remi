@@ -1,4 +1,5 @@
-# Render Blueprint for the VoiceTodo API (free plan, for testing with real users).
+# Render Blueprint for the VoiceTodo API and the installable web app (free plan,
+# for testing with real users).
 # The database is Neon's free Postgres, not Render's: Render's free database is
 # deleted 30 days after it is created. See backend/README.md "Deploy to Render".
 services:
@@ -30,3 +31,52 @@ services:
       # A random secret Render makes once (256-bit, base64).
       - key: JWT_SECRET_KEY
         generateValue: true
+      # The web app's address, so its browser calls are allowed, e.g.
+      # ["https://remi-app.onrender.com"] (a JSON list). Asked once on creation.
+      - key: CORS_ORIGINS
+        sync: false
+      # Web push keys: make them with `python -m app.notifications.keys`.
+      # The private key is a secret. Asked once on creation.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      # A free outside timer (cron-job.org) calls POST /api/v1/notifications/run
+      # with this in the X-Cron-Secret header every minute. Render makes it once.
+      - key: CRON_SECRET
+        generateValue: true
+
+  # The installable web app (Expo web build): free static hosting with HTTPS,
+  # which web push needs. Users open it, tap "Install", and get Remi's icon.
+  - type: web
+    name: remi-app
+    runtime: static
+    branch: deploy/railway
+    rootDir: mobile
+    buildCommand: npm ci && npx expo export --platform web
+    staticPublishPath: dist
+    autoDeployTrigger: commit
+    envVars:
+      # Read at build time: where the app sends its API calls.
+      - key: EXPO_PUBLIC_API_URL
+        value: https://remi-api-4nv8.onrender.com
+      # Same Node as local development (Expo SDK 58).
+      - key: NODE_VERSION
+        value: "24"
+    headers:
+      # The browser must always fetch the newest service worker and manifest.
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /manifest.webmanifest
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+    routes:
+      # App routes (/task/123, /birthdays) all load the app; real files are
+      # served first, so /sw.js and /icons/* are not affected.
+      - type: rewrite
+        source: /*
+        destination: /index.html

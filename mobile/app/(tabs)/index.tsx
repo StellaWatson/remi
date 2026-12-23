@@ -16,6 +16,7 @@ import { EmptyState } from '@/src/components/EmptyState';
 import { BirthdayCard } from '@/src/components/BirthdayCard';
 import { LanguageMenu } from '@/src/components/LanguageMenu';
 import { MyBirthdayCard } from '@/src/components/MyBirthdayCard';
+import { RemindersCard } from '@/src/components/RemindersCard';
 import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
 import { Remi } from '@/src/components/Remi';
@@ -126,6 +127,7 @@ export default function TodayScreen() {
         {actionError ? <Text style={[styles.error, { color: theme.danger }]}>{actionError}</Text> : null}
 
         <MyBirthdayCard />
+        <RemindersCard place="today" />
         <BirthdayCard />
 
         {isLoading && tasks.length === 0 ? (

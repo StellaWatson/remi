@@ -2,14 +2,16 @@ import { Modal } from '@ant-design/react-native';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuthStore } from '@/src/auth/authStore';
 import { TAB_BAR_HEIGHT } from '@/src/components/LiquidTabBar';
 import { OfflineBanner } from '@/src/components/OfflineBanner';
+import { RemindersCard } from '@/src/components/RemindersCard';
 import { Group, ListHeader, NavBar, Row } from '@/src/components/ui/Ant';
 import { Button } from '@/src/components/ui/Button';
 import { Screen } from '@/src/components/ui/Screen';
+import { useStrings } from '@/src/i18n';
 import { useIsOnline } from '@/src/offline/network';
 import { useSyncStore } from '@/src/offline/queueService';
 import { queryClient } from '@/src/query/client';
@@ -38,6 +40,7 @@ export default function SettingsScreen() {
   const sync = useSyncStore((state) => state.sync);
   const refresh = useSyncStore((state) => state.refresh);
   const [signingOut, setSigningOut] = useState(false);
+  const reminderStrings = useStrings().reminders;
 
   if (!user) {
     return null;
@@ -110,6 +113,13 @@ export default function SettingsScreen() {
             accessibilityHint="Permanently delete your account and all tasks"
           />
         </Group>
+
+        {Platform.OS === 'web' ? (
+          <>
+            <ListHeader>{reminderStrings.section}</ListHeader>
+            <RemindersCard place="settings" />
+          </>
+        ) : null}
 
         <ListHeader>Sync</ListHeader>
         <Group>

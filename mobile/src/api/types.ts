@@ -265,3 +265,16 @@ export interface Order {
   expires_at: string;
   created_at: string;
 }
+
+/** Whether the server can send notifications, and the key browsers subscribe with. */
+export interface PushConfig {
+  enabled: boolean;
+  public_key: string | null;
+}
+
+/** A browser's push address (from PushSubscription.toJSON()) plus the app language. */
+export interface PushSubscriptionInput {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  language: 'en' | 'ru' | 'uz';
+}

@@ -4,6 +4,7 @@ import { apiClient } from '@/src/api';
 import { ApiError, NetworkError } from '@/src/api/client';
 import type { AuthUser, LoginInput, PasswordChangeInput, ProfileUpdate, RegisterInput } from '@/src/api/types';
 import { tokenStore } from '@/src/auth/tokenStore';
+import { disableReminders } from '@/src/notifications/webPush';
 import { resetLocalData } from '@/src/query/client';
 
 export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
@@ -117,6 +118,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async signOut(): Promise<void> {
+    // While still signed in: stop this browser's reminders for this account.
+    await disableReminders().catch(() => undefined);
     const tokens = tokenStore.getTokens();
     if (tokens?.refresh_token) {
       // Best effort: a revoked or expired token must not block local sign-out.
@@ -131,6 +134,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await apiClient.deleteAccount(password).catch((error: unknown) => {
       throw toAuthError(error);
     });
+    // The account is gone (the server dropped its reminders); unsubscribe the browser too.
+    await disableReminders().catch(() => undefined);
     // The account is gone: drop tokens and every cached task on this device.
     await tokenStore.clear();
     await resetLocalData();

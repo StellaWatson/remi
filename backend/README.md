@@ -134,6 +134,54 @@ birthday surprises and payments, and can disable, re-enable or delete an account
   themselves. "Natural voices today" counts this server process since the daily
   reset (midnight Pacific) and restarts with the server.
 
+## Notifications (installable web app)
+
+Remi is shared as a web app: users open the site, tap **Install** (Android Chrome)
+or **Share > Add to Home Screen** (iPhone), get Remi's icon, and turn reminders on
+(Today card or Settings > Reminders). The server sends **web push** (VAPID, free,
+no Firebase project) through the browser's own push service.
+
+What is sent, each exactly once (`reminders_log` has a unique row per notification):
+- **Task due:** "⏰ <title>" with the phone's notification sound, to every browser
+  of the task's owner. Tapping opens the task and Remi says "It's time: <title>".
+  If Remi is open on screen it speaks at once and shows a banner. A snoozed task
+  rings again at its new time. Tasks more than 2 hours late are skipped.
+- **Friend's birthday:** "🎂 Today is Stella's birthday!" at 09:00 in the user's
+  timezone, only to the user who saved that birthday.
+- **Own birthday:** "🎉 Happy birthday, <name>!" at 09:00 on the user's birth date.
+
+Wording follows the app language the reminders were turned on in (en, ru, uz).
+Payloads are encrypted for the receiving browser; logs hold counts only.
+
+Setup:
+1. `python -m app.notifications.keys` prints `VAPID_PUBLIC_KEY` and
+   `VAPID_PRIVATE_KEY`. Put both in `.env` / Render's Environment. Keep the private
+   key secret; changing the keys means every user must turn reminders on again.
+2. Set `CRON_SECRET` (Render generates it from `render.yaml`).
+3. **Keep the free server awake.** Render's free plan sleeps after 15 minutes, and
+   a sleeping server can't send reminders. Create a free job at cron-job.org:
+   every minute, `POST https://<api>.onrender.com/api/v1/notifications/run` with
+   header `X-Cron-Secret: <CRON_SECRET>`. Each call sends what is due and keeps the
+   server awake (one service awake all month is about 744 of the 750 free hours).
+   While awake the server also checks every `REMINDER_LOOP_SECONDS` (default 60).
+4. Set `CORS_ORIGINS` on the API to the web app's address, for example
+   `["https://remi-app.onrender.com"]`.
+
+Endpoints: `GET /api/v1/notifications/push-config`, `POST|GET
+/api/v1/notifications/subscriptions`, `POST /api/v1/notifications/subscriptions/remove`,
+`POST /api/v1/notifications/test`, `POST /api/v1/notifications/run` (cron secret).
+Push addresses are accepted only from the known push services (Google, Mozilla,
+Apple, Microsoft), so the server never posts to other hosts.
+
+Known limits:
+- iPhone/iPad: push works only from the home-screen app (iOS 16.4+), never from a
+  Safari tab. The app shows the "Add to Home Screen" steps there.
+- Sound is the phone's normal notification sound; a website can't choose its own.
+  Silent mode and Do Not Disturb mute it.
+- Remi speaks only once the app is open. Browsers may block sound on a page opened
+  from a notification without a tap; the banner's "Say it" button covers that.
+- Reminders can arrive up to a minute late (the check runs every minute).
+
 ## Deploy to Render (free, for testing)
 
 `render.yaml` (repo root) describes the API service: Docker, root `backend`, health
@@ -149,7 +197,10 @@ needed (Render's free plan has none).
    `JWT_SECRET_KEY` is generated.
 3. Open `https://<service>.onrender.com/ready`, then set
    `EXPO_PUBLIC_API_URL=https://<service>.onrender.com` for the app.
-4. Payments: add the Click/Payme variables in the service's Environment tab when
+4. Web app and reminders: the blueprint also creates `remi-app`, a free static
+   site with the installable web app. Then follow "Notifications" above (VAPID
+   keys, the cron-job.org timer, `CORS_ORIGINS`).
+5. Payments: add the Click/Payme variables in the service's Environment tab when
    the merchant accounts are ready (see the payments section).
 
 Free plan limits (render.com/docs/free):

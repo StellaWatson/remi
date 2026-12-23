@@ -2,10 +2,10 @@ import { Provider as AntProvider } from '@ant-design/react-native';
 import { Nunito_300Light, Nunito_400Regular, Nunito_700Bold } from '@expo-google-fonts/nunito';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider, useRouter, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,6 +13,10 @@ import 'react-native-reanimated';
 
 import { apiClient } from '@/src/api';
 import { useAuthStore } from '@/src/auth/authStore';
+import { ReminderBanner } from '@/src/components/ReminderBanner';
+import { useLanguage } from '@/src/i18n';
+import { useReminderListener } from '@/src/notifications/reminderInbox';
+import { refreshReminders, registerServiceWorker } from '@/src/notifications/webPush';
 import { configureOnlineManager } from '@/src/offline/network';
 import { useSyncEngine } from '@/src/offline/useSyncEngine';
 import {
@@ -25,6 +29,8 @@ import { loadVoices } from '@/src/voice/remiVoice';
 
 void SplashScreen.preventAutoHideAsync();
 configureOnlineManager();
+// Web app: the service worker shows reminders and makes Remi installable.
+registerServiceWorker();
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -116,6 +122,17 @@ function RootNavigator() {
   );
   useSyncEngine();
 
+  const router = useRouter();
+  const language = useLanguage((state) => state.language);
+  const signedIn = status === 'signedIn';
+  const navigate = useCallback((url: string) => router.push(url as Href), [router]);
+  // A tapped reminder notification: Remi says it (web app).
+  useReminderListener(signedIn, navigate);
+  useEffect(() => {
+    // Reminders go to whoever is signed in here, in the app's language.
+    if (signedIn) void refreshReminders(language);
+  }, [signedIn, language]);
+
   const navigationTheme = {
     ...DefaultTheme,
     colors: {
@@ -171,6 +188,7 @@ function RootNavigator() {
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
+      {signedIn ? <ReminderBanner /> : null}
     </ThemeProvider>
   );
 }

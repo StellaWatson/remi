@@ -1,0 +1,22 @@
+{
+  "name": "Remi",
+  "short_name": "Remi",
+  "description": "Remi, the voice reminder rabbit.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#A5B27D",
+  "theme_color": "#A5B27D",
+  "icons": [
+    { "src": "/icons/remi-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/remi-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    {
+      "src": "/icons/remi-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

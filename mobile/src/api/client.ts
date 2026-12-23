@@ -12,6 +12,8 @@ import type {
   PasswordChangeInput,
   PaymentProvider,
   PaymentProviders,
+  PushConfig,
+  PushSubscriptionInput,
   ProfileUpdate,
   RegisterInput,
   Surprise,
@@ -392,6 +394,27 @@ export class ApiClient {
       method: 'POST',
       body: input,
     });
+  }
+
+  // --- Notifications (web push) ---------------------------------------------
+
+  getPushConfig(): Promise<PushConfig> {
+    return this.request<PushConfig>('/api/v1/notifications/push-config', { auth: false });
+  }
+
+  subscribePush(input: PushSubscriptionInput): Promise<void> {
+    return this.request<void>('/api/v1/notifications/subscriptions', { method: 'POST', body: input });
+  }
+
+  unsubscribePush(endpoint: string): Promise<void> {
+    return this.request<void>('/api/v1/notifications/subscriptions/remove', {
+      method: 'POST',
+      body: { endpoint },
+    });
+  }
+
+  sendTestPush(): Promise<{ sent: number }> {
+    return this.request<{ sent: number }>('/api/v1/notifications/test', { method: 'POST' });
   }
 
   getPaymentProviders(): Promise<PaymentProviders> {

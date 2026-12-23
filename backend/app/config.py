@@ -71,6 +71,21 @@ class Settings(BaseSettings):
     # pay flow can be tried without merchant accounts. Refused in staging/production.
     PAYMENTS_FAKE_CHECKOUT: bool = False
 
+    # Web push (notifications for the installable web app). Make the key pair once
+    # with `python -m app.notifications.keys`; the private key is a secret.
+    VAPID_PUBLIC_KEY: str | None = None
+    VAPID_PRIVATE_KEY: str | None = None
+    # Contact the push services may use about this sender: mailto: or https: URL.
+    VAPID_SUBJECT: str = "https://remi-api-4nv8.onrender.com"
+    # A free outside timer calls POST /api/v1/notifications/run with this secret
+    # every minute; that also wakes the server on Render's free plan.
+    CRON_SECRET: str | None = None
+    # While the server is awake it also checks for due reminders every N seconds
+    # (0 turns the in-process check off; tests use 0).
+    REMINDER_LOOP_SECONDS: int = 60
+    # Local hour (in each user's timezone) birthday notifications are sent at.
+    BIRTHDAY_NOTIFY_HOUR: int = 9
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -171,6 +186,10 @@ class Settings(BaseSettings):
     @property
     def payme_ready(self) -> bool:
         return bool(self.PAYME_MERCHANT_ID and self.PAYME_KEY)
+
+    @property
+    def push_ready(self) -> bool:
+        return bool(self.VAPID_PUBLIC_KEY and self.VAPID_PRIVATE_KEY)
 
     @property
     def click_ready(self) -> bool:
